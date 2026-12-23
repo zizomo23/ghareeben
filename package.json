@@ -1,0 +1,26 @@
+{
+  "name": "ghareeben-chat",
+  "version": "1.0.0",
+  "description": "غريبين - موقع دردشة عربية عشوائية بين غريبين بدون تسجيل",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "arabic",
+    "chat",
+    "strangers",
+    "websocket",
+    "anonymous"
+  ],
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "compression": "^1.8.2",
+    "express": "^5.1.0",
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

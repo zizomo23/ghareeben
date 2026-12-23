@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+  <title>غريبين (Ghareeben) | دردشة عربية عشوائية مع غرباء بدون تسجيل</title>
+  <meta name="description" content="غريبين: دردشة عربية عشوائية مع غرباء، بدون تسجيل وبدون حفظ للمحادثات. ألعاب، أسئلة لكسر الجليد، ومطابقة بالاهتمامات." />
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="robots" content="index,follow,max-image-preview:large" />
+  <link rel="canonical" href="__SITE_URL__/" />
+  __GSC_META__
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="غريبين" />
+  <meta property="og:locale" content="ar_AR" />
+  <meta property="og:url" content="__SITE_URL__/" />
+  <meta property="og:title" content="غريبين | دردشة عربية عشوائية مع غرباء" />
+  <meta property="og:description" content="تعرّف على غريب جديد بدون تسجيل، والمحادثة بتختفي بمجرد ما تخلص. ألعاب ورسائل صوتية وأصدقاء." />
+  <meta property="og:image" content="__SITE_URL__/icon-512.png" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="غريبين | دردشة عربية عشوائية" />
+  <meta name="twitter:description" content="دردشة عربية مع غرباء بدون تسجيل، فيها ألعاب ورسائل صوتية وأصدقاء." />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "غريبين",
+    "alternateName": "Ghareeben",
+    "url": "__SITE_URL__/",
+    "inLanguage": "ar",
+    "applicationCategory": "SocialNetworkingApplication",
+    "operatingSystem": "Any (web browser)",
+    "description": "موقع دردشة عربية عشوائية بين شخصين غريبين، بدون تسجيل، مع ألعاب ثنائية ورسائل صوتية وصور وقائمة أصدقاء خاصة.",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+  </script>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
+  <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+  <link rel="preload" href="/fonts/cairo-arabic-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg-glow bg-glow-1" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-2" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand" id="brand-home" role="button" tabindex="0" title="العودة للرئيسية">
+        <div class="brand-mark">
+          <img class="brand-logo" src="/favicon.svg" alt="" width="38" height="38" />
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">غريبين</span>
+          <span class="brand-tag">غريبين.. لحد ما يتعرفوا</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="open-profile-btn" class="profile-pill" type="button" title="تعديل الاسم والبلد والنوع في أي وقت">
+          <span class="profile-pill-icon">👤</span>
+          <span id="header-profile-summary">مجهول</span>
+          <span class="edit-mini">تعديل</span>
+        </button>
+
+        <div class="online-pill" title="المتصلون الآن على الموقع">
+          <span class="online-dot"></span>
+          <span>متصل الآن:</span>
+          <strong id="online-count">1</strong>
+        </div>
+
+        <button id="friends-btn" class="icon-btn friends-btn" type="button" title="أصدقائي" aria-label="أصدقائي">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+          <span id="friends-badge" class="friends-badge hidden">0</span>
+        </button>
+
+        <button id="sound-toggle" class="icon-btn" type="button" title="تفعيل/كتم الصوت" aria-label="تبديل الصوت">
+          <svg id="sound-icon-on" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg id="sound-icon-off" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+
+        <button id="theme-toggle" class="icon-btn" type="button" title="تغيير المظهر" aria-label="تبديل الوضع الليلي والنهاري">
+          <svg id="theme-icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+          <svg id="theme-icon-moon" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main-container">
+      <!-- 0. Animated Onboarding Wizard -->
+      <section id="onboarding-view" class="view">
+        <div class="onboarding-card">
+          <div class="onboarding-progress-wrap">
+            <div class="onboarding-progress-bar">
+              <div id="onboarding-progress-fill" class="onboarding-progress-fill" style="width: 25%"></div>
+            </div>
+            <span id="onboarding-step-label" class="onboarding-step-label">1 من 4</span>
+          </div>
+
+          <div class="onboarding-stage">
+            <!-- Step 1: Name -->
+            <div class="onboarding-step active" data-step="0">
+              <div class="step-emoji">👋</div>
+              <h2 class="step-title">أهلاً بك في غريبين! تحب اسمك يكون إيه؟</h2>
+              <p class="step-desc">يمكنك كتابة اسم مستعار أو الظهور كمجهول تماماً، وتعديله في أي وقت.</p>
+              <div class="step-control">
+                <div class="input-with-toggle">
+                  <input id="ob-alias-input" type="text" maxlength="24" placeholder="اكتب اسمك هنا..." autocomplete="off" />
+                  <button id="ob-hide-name-btn" type="button" class="hide-option-btn">🙈 بدون اسم</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 2: Country -->
+            <div class="onboarding-step" data-step="1">
+              <div class="step-emoji">🌍</div>
+              <h2 class="step-title">من أي بلد تنضم إلينا؟</h2>
+              <p class="step-desc">اختياري بالكامل — يمكنك إظهار بلدك أو إخفاؤه بضغطة واحدة.</p>
+              <div class="step-control">
+                <div class="input-with-toggle">
+                  <select id="ob-country-select" class="select-input">
+                    <option value="">اختر بلدك...</option>
+                    <option value="مصر 🇪🇬">مصر 🇪🇬</option>
+                    <option value="السعودية 🇸🇦">السعودية 🇸🇦</option>
+                    <option value="الإمارات 🇦🇪">الإمارات 🇦🇪</option>
+                    <option value="المغرب 🇲🇦">المغرب 🇲🇦</option>
+                    <option value="الجزائر 🇩🇿">الجزائر 🇩🇿</option>
+                    <option value="تونس 🇹🇳">تونس 🇹🇳</option>
+                    <option value="الأردن 🇯🇴">الأردن 🇯🇴</option>
+                    <option value="العراق 🇮🇶">العراق 🇮🇶</option>
+                    <option value="فلسطين 🇵🇸">فلسطين 🇵🇸</option>
+                    <option value="لبنان 🇱🇧">لبنان 🇱🇧</option>
+                    <option value="سوريا 🇸🇾">سوريا 🇸🇾</option>
+                    <option value="الكويت 🇰🇼">الكويت 🇰🇼</option>
+                    <option value="قطر 🇶🇦">قطر 🇶🇦</option>
+                    <option value="البحرين 🇧🇭">البحرين 🇧🇭</option>
+                    <option value="عمان 🇴🇲">عمان 🇴🇲</option>
+                    <option value="اليمن 🇾🇪">اليمن 🇾🇪</option>
+                    <option value="السودان 🇸🇩">السودان 🇸🇩</option>
+                    <option value="ليبيا 🇱🇾">ليبيا 🇱🇾</option>
+                    <option value="دولة أخرى 🌍">دولة أخرى 🌍</option>
+                  </select>
+                  <button id="ob-hide-country-btn" type="button" class="hide-option-btn active">🌍 بدون بلد</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 3: Gender -->
+            <div class="onboarding-step" data-step="2">
+              <div class="step-emoji">✨</div>
+              <h2 class="step-title">تحب تحدد نوعك؟</h2>
+              <p class="step-desc">خيار إضافي لمساعدة الطرف الآخر على التعرف عليك، أو اتركه غير محدد.</p>
+              <div class="step-control">
+                <div class="gender-pills ob-gender-pills" id="ob-gender-pills">
+                  <button type="button" class="gender-pill active" data-gender="">غير محدد</button>
+                  <button type="button" class="gender-pill" data-gender="male">ذكر</button>
+                  <button type="button" class="gender-pill" data-gender="female">أنثى</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Step 4: Avatar -->
+            <div class="onboarding-step" data-step="3">
+              <div class="step-emoji">📸</div>
+              <h2 class="step-title">تحب تضيف صورة شخصية؟</h2>
+              <p class="step-desc">اختيارية تماماً — يمكنك تخطي هذه الخطوة أو إضافة صورة الآن.</p>
+              <div class="step-control ob-avatar-stage">
+                <div class="ob-avatar-preview" id="ob-avatar-preview">👤</div>
+                <input id="ob-avatar-input" type="file" accept="image/*" class="hidden" />
+                <div class="ob-avatar-actions">
+                  <button id="ob-avatar-btn" type="button" class="secondary-btn">اختر صورة</button>
+                  <button id="ob-avatar-clear" type="button" class="ghost-btn hidden">إزالة</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="onboarding-nav">
+            <button id="ob-prev-btn" type="button" class="secondary-btn hidden">السابق</button>
+            <button id="ob-skip-all-btn" type="button" class="ghost-btn">تخطي الإعداد</button>
+            <button id="ob-next-btn" type="button" class="primary-btn small">التالي ←</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 1. Lobby View -->
+      <section id="lobby-view" class="view">
+        <div class="hero-card">
+          <h1 class="hero-title">اتكلم مع غريب.. <span>بالصدفة</span></h1>
+
+          <div class="setup-box">
+            <!-- Profile Quick Setup -->
+            <div class="profile-grid">
+              <div class="field-group">
+                <label for="alias-input">اسمك في الشات</label>
+                <div class="input-with-toggle">
+                  <input
+                    id="alias-input"
+                    type="text"
+                    maxlength="24"
+                    placeholder="اكتب اسمك هنا..."
+                    autocomplete="off"
+                  />
+                  <button id="hide-name-btn" type="button" class="hide-option-btn" title="الظهور بدون اسم (مجهول)">
+                    🙈 بدون اسم
+                  </button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="country-select">البلد</label>
+                <div class="input-with-toggle">
+                  <select id="country-select" class="select-input">
+                    <option value="">اختر بلدك...</option>
+                    <option value="مصر 🇪🇬">مصر 🇪🇬</option>
+                    <option value="السعودية 🇸🇦">السعودية 🇸🇦</option>
+                    <option value="الإمارات 🇦🇪">الإمارات 🇦🇪</option>
+                    <option value="المغرب 🇲🇦">المغرب 🇲🇦</option>
+                    <option value="الجزائر 🇩🇿">الجزائر 🇩🇿</option>
+                    <option value="تونس 🇹🇳">تونس 🇹🇳</option>
+                    <option value="الأردن 🇯🇴">الأردن 🇯🇴</option>
+                    <option value="العراق 🇮🇶">العراق 🇮🇶</option>
+                    <option value="فلسطين 🇵🇸">فلسطين 🇵🇸</option>
+                    <option value="لبنان 🇱🇧">لبنان 🇱🇧</option>
+                    <option value="سوريا 🇸🇾">سوريا 🇸🇾</option>
+                    <option value="الكويت 🇰🇼">الكويت 🇰🇼</option>
+                    <option value="قطر 🇶🇦">قطر 🇶🇦</option>
+                    <option value="البحرين 🇧🇭">البحرين 🇧🇭</option>
+                    <option value="عمان 🇴🇲">عمان 🇴🇲</option>
+                    <option value="اليمن 🇾🇪">اليمن 🇾🇪</option>
+                    <option value="السودان 🇸🇩">السودان 🇸🇩</option>
+                    <option value="ليبيا 🇱🇾">ليبيا 🇱🇾</option>
+                    <option value="دولة أخرى 🌍">دولة أخرى 🌍</option>
+                  </select>
+                  <button id="hide-country-btn" type="button" class="hide-option-btn active" title="عدم إظهار البلد">
+                    🌍 بدون بلد
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="profile-grid">
+              <div class="field-group">
+                <label>النوع (اختياري)</label>
+                <div class="gender-pills" id="lobby-gender-pills">
+                  <button type="button" class="gender-pill active" data-gender="">غير محدد</button>
+                  <button type="button" class="gender-pill" data-gender="male">ذكر</button>
+                  <button type="button" class="gender-pill" data-gender="female">أنثى</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label>صورة شخصية (اختياري)</label>
+                <div class="avatar-picker-row">
+                  <div class="avatar-preview" id="lobby-avatar-preview">👤</div>
+                  <input id="lobby-avatar-input" type="file" accept="image/*" class="hidden" />
+                  <button id="lobby-avatar-btn" type="button" class="secondary-btn small-btn">اختر صورة</button>
+                  <button id="lobby-avatar-clear" type="button" class="ghost-btn small-btn hidden">إزالة</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Interests -->
+            <div class="field-group">
+              <div class="label-row">
+                <label for="interest-input">اهتماماتك (اختياري - حتى 6)</label>
+                <span class="hint-text">نوصلك بشخص يشاركك نفس الاهتمامات أولاً</span>
+              </div>
+
+              <div class="interest-input-wrap">
+                <input
+                  id="interest-input"
+                  type="text"
+                  maxlength="24"
+                  placeholder="أضف اهتماماً واضغط Enter..."
+                  autocomplete="off"
+                />
+                <button id="add-interest-btn" type="button" class="secondary-btn">إضافة</button>
+              </div>
+
+              <div id="selected-interests" class="chips-wrap" aria-live="polite"></div>
+
+              <div class="suggested-interests">
+                <span class="suggested-label">مقترحات سريعة:</span>
+                <button type="button" class="chip-suggest" data-tag="فضفضة">فضفضة</button>
+                <button type="button" class="chip-suggest" data-tag="قهوة">قهوة</button>
+                <button type="button" class="chip-suggest" data-tag="أفلام">أفلام</button>
+                <button type="button" class="chip-suggest" data-tag="برمجة">برمجة</button>
+                <button type="button" class="chip-suggest" data-tag="سفر">سفر</button>
+                <button type="button" class="chip-suggest" data-tag="كتب">كتب</button>
+                <button type="button" class="chip-suggest" data-tag="موسيقى">موسيقى</button>
+                <button type="button" class="chip-suggest" data-tag="ألعاب">ألعاب</button>
+              </div>
+            </div>
+
+            <nav class="site-links" aria-label="روابط الموقع"><a href="/about">عن غريبين</a><span>•</span><a href="/about#safety">الأمان والخصوصية</a></nav>
+
+        <div class="cta-group">
+              <button id="start-chat-btn" type="button" class="primary-btn">
+                <span>ابدأ الدردشة مع غريب</span>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                </svg>
+              </button>
+
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Searching View -->
+      <section id="searching-view" class="view">
+        <div class="searching-card">
+          <div class="radar">
+            <div class="radar-ring"></div>
+            <div class="radar-ring delay-1"></div>
+            <div class="radar-core">💬</div>
+          </div>
+          <h2>جاري البحث عن غريب...</h2>
+          <p id="searching-subtext" class="searching-subtext">نبحث لك عن شخص متاح الآن لبدء المحادثة.</p>
+          <div id="searching-tags" class="chips-wrap centered"></div>
+
+          <div class="searching-actions">
+            <button id="cancel-search-btn" type="button" class="secondary-btn">إلغاء البحث</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Chat View -->
+      <section id="chat-view" class="view">
+        <div class="chat-card">
+          <!-- Chat Header -->
+          <div class="chat-header">
+            <div class="partner-info">
+              <div class="partner-avatar" id="partner-avatar">غ</div>
+              <div>
+                <div class="partner-name-row">
+                  <strong id="partner-alias">مجهول</strong>
+                  <span id="partner-meta-badges" class="partner-meta-badges"></span>
+                  <span id="chat-status-badge" class="status-badge live">متصل</span>
+                  <button id="friend-add-btn" type="button" class="friend-chip hidden">➕ صديق</button>
+                </div>
+                <div id="common-interests-bar" class="common-interests"></div>
+              </div>
+            </div>
+
+            <div class="chat-controls">
+              <button id="games-toggle-btn" type="button" class="control-btn accent-btn" title="العب مع الغريب">
+                <span>🎮</span>
+                <span class="btn-label">ألعاب</span>
+              </button>
+              <button id="icebreaker-btn" type="button" class="control-btn" title="إرسال سؤال لكسر الجليد">
+                <span>🎲</span>
+                <span class="btn-label">كسر الجليد</span>
+              </button>
+              <button id="save-chat-btn" type="button" class="control-btn" title="حفظ المحادثة كملف نصي على جهازك">
+                <span>💾</span>
+                <span class="btn-label">حفظ</span>
+              </button>
+              <button id="report-btn" type="button" class="control-btn danger-outline" title="إبلاغ وحظر هذا الشخص">
+                <span>🚫</span>
+                <span class="btn-label">إبلاغ</span>
+              </button>
+              <button id="next-btn" type="button" class="next-btn" title="إنهاء والبحث عن غريب جديد (Esc)">
+                <span id="next-btn-text">التالي</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Games: hub (pick a game) + stage (the live game) -->
+          <div id="game-hub" class="game-hub hidden"></div>
+          <div id="game-stage" class="game-stage hidden"></div>
+
+          <!-- Messages Stream -->
+          <div id="messages-area" class="messages-area" aria-live="polite"></div>
+
+          <!-- Typing Indicator -->
+          <div id="typing-indicator" class="typing-indicator hidden">
+            <span class="typing-name" id="typing-name">الغريب</span>
+            <span id="typing-label">يكتب الآن</span>
+            <span class="typing-dots"><i></i><i></i><i></i></span>
+          </div>
+
+          <!-- Chat Footer / Composer -->
+          <div id="composer-wrap" class="composer-wrap">
+            <div id="emoji-panel" class="emoji-panel hidden"></div>
+            <div id="reply-bar" class="reply-bar hidden">
+              <div class="reply-info"><strong id="reply-name"></strong><span id="reply-text"></span></div>
+              <button id="reply-cancel" type="button" class="reply-cancel" aria-label="إلغاء الرد">×</button>
+            </div>
+            <div id="composer-row" class="composer-row">
+              <div id="rec-lock" class="rec-lock hidden" aria-hidden="true"><span>🔒</span><i>⌃</i></div>
+            <form id="chat-form" class="chat-form">
+              <input id="chat-image-input" type="file" accept="image/*" class="hidden" />
+              <button id="attach-image-btn" type="button" class="attach-btn" title="إرسال صورة في الشات" aria-label="إرسال صورة">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                  <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                  <polyline points="21 15 16 10 5 21"></polyline>
+                </svg>
+              </button>
+              <button id="emoji-btn" type="button" class="attach-btn emoji-btn" title="إيموجي" aria-label="إيموجي">😊</button>
+              <textarea
+                id="message-input"
+                rows="1"
+                maxlength="1000"
+                placeholder="اكتب رسالتك هنا أو الصق صورة... (Enter للإرسال)"
+                autocomplete="off"
+              ></textarea>
+              <button id="send-btn" type="submit" class="send-btn mic-mode" aria-label="إرسال">
+                <svg class="icon-send" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="22" y1="2" x2="11" y2="13"></line>
+                  <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                </svg>
+                <svg class="icon-mic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                  <line x1="12" y1="19" x2="12" y2="23"></line>
+                  <line x1="8" y1="23" x2="16" y2="23"></line>
+                </svg>
+              </button>
+            </form>
+            <div id="rec-bar" class="rec-bar hidden">
+              <button id="rec-cancel" type="button" class="rec-cancel" aria-label="حذف التسجيل" title="حذف">🗑️</button>
+              <div class="rec-info">
+                <span class="rec-dot"></span>
+                <strong id="rec-time">0:00</strong>
+                <div id="rec-wave" class="rec-wave" aria-hidden="true"></div>
+                <span id="rec-hint" class="rec-hint"></span>
+              </div>
+              <button id="rec-pause" type="button" class="rec-pause" aria-label="إيقاف مؤقت" title="إيقاف مؤقت">⏸</button>
+              <button id="rec-send" type="button" class="send-btn" aria-label="إرسال التسجيل" title="إرسال">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="22" y1="2" x2="11" y2="13"></line>
+                  <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                </svg>
+              </button>
+            </div>
+            </div>
+          </div>
+
+          <!-- Ended Bar (shown when partner leaves) -->
+          <div id="ended-bar" class="ended-bar hidden">
+            <span>انتهت المحادثة وتم مسح الجلسة.</span>
+            <div class="ended-actions">
+              <button id="find-another-btn" type="button" class="primary-btn small">ابحث عن غريب جديد</button>
+              <button id="back-lobby-btn" type="button" class="secondary-btn">الرئيسية</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Edit Profile Modal (Available Anytime) -->
+  <div id="profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="profile-modal-title">تعديل بياناتك</h3>
+        <button id="close-profile-modal" type="button" class="close-games-btn" aria-label="إغلاق">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label for="modal-alias-input">اسمك في الشات</label>
+          <div class="input-with-toggle">
+            <input id="modal-alias-input" type="text" maxlength="24" placeholder="اكتب اسمك هنا" autocomplete="off" />
+            <button id="modal-hide-name-btn" type="button" class="hide-option-btn">🙈 بدون اسم</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="modal-country-select">البلد</label>
+          <div class="input-with-toggle">
+            <select id="modal-country-select" class="select-input">
+              <option value="">اختر بلدك...</option>
+              <option value="مصر 🇪🇬">مصر 🇪🇬</option>
+              <option value="السعودية 🇸🇦">السعودية 🇸🇦</option>
+              <option value="الإمارات 🇦🇪">الإمارات 🇦🇪</option>
+              <option value="المغرب 🇲🇦">المغرب 🇲🇦</option>
+              <option value="الجزائر 🇩🇿">الجزائر 🇩🇿</option>
+              <option value="تونس 🇹🇳">تونس 🇹🇳</option>
+              <option value="الأردن 🇯🇴">الأردن 🇯🇴</option>
+              <option value="العراق 🇮🇶">العراق 🇮🇶</option>
+              <option value="فلسطين 🇵🇸">فلسطين 🇵🇸</option>
+              <option value="لبنان 🇱🇧">لبنان 🇱🇧</option>
+              <option value="سوريا 🇸🇾">سوريا 🇸🇾</option>
+              <option value="الكويت 🇰🇼">الكويت 🇰🇼</option>
+              <option value="قطر 🇶🇦">قطر 🇶🇦</option>
+              <option value="البحرين 🇧🇭">البحرين 🇧🇭</option>
+              <option value="عمان 🇴🇲">عمان 🇴🇲</option>
+              <option value="اليمن 🇾🇪">اليمن 🇾🇪</option>
+              <option value="السودان 🇸🇩">السودان 🇸🇩</option>
+              <option value="ليبيا 🇱🇾">ليبيا 🇱🇾</option>
+              <option value="دولة أخرى 🌍">دولة أخرى 🌍</option>
+            </select>
+            <button id="modal-hide-country-btn" type="button" class="hide-option-btn active">🌍 بدون بلد</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label>النوع (اختياري)</label>
+          <div class="gender-pills" id="modal-gender-pills">
+            <button type="button" class="gender-pill active" data-gender="">غير محدد</button>
+            <button type="button" class="gender-pill" data-gender="male">ذكر</button>
+            <button type="button" class="gender-pill" data-gender="female">أنثى</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label>صورة شخصية (اختياري)</label>
+          <div class="avatar-picker-row">
+            <div class="avatar-preview" id="modal-avatar-preview">👤</div>
+            <input id="modal-avatar-input" type="file" accept="image/*" class="hidden" />
+            <button id="modal-avatar-btn" type="button" class="secondary-btn small-btn">اختر صورة</button>
+            <button id="modal-avatar-clear" type="button" class="ghost-btn small-btn hidden">إزالة</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="redo-onboarding-btn" type="button" class="ghost-btn small-btn">إعادة شاشة الإعداد</button>
+        <button id="save-profile-modal-btn" type="button" class="primary-btn small">حفظ التعديلات</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Friends -->
+  <div id="friends-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="friends-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="friends-title">أصدقائي</h3>
+        <button id="close-friends-modal" type="button" class="close-games-btn" aria-label="إغلاق">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="friends-note">قائمتك خاصة بيك ومحدش يقدر يشوفها. الرسائل مبتتحفظش، والصديق بيظهر ليك لما يكون متصل.</p>
+        <div id="friends-list" class="friends-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="banner-stack" class="banner-stack" aria-live="polite"></div>
+
+  <!-- Image Lightbox -->
+  <div id="image-lightbox" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="عرض الصورة">
+    <button id="lightbox-close" type="button" class="lightbox-close" aria-label="إغلاق الصورة">✕</button>
+    <img id="lightbox-img" class="lightbox-img" src="" alt="صورة مكبرة" />
+  </div>
+
+  <script src="/app.js" defer></script>
+  <script src="/games.js" defer></script>
+  <script src="/extras.js" defer></script>
+</body>
+</html>

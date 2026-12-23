@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#162033"/><stop offset="1" stop-color="#0b0f17"/></linearGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#059669"/></linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#38bdf8"/><stop offset="1" stop-color="#0284c7"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- girl (long hair + bow) -->
+  <path d="M120 452 V396 a72 72 0 0 1 72-72 h2 a72 72 0 0 1 72 72 V452 Z" fill="url(#g)"/>
+  <path d="M126 262 C126 214 154 196 192 196 C230 196 258 214 258 262 L262 352 Q262 372 242 372 L222 372 L222 300 L162 300 L162 372 L142 372 Q122 372 122 352 Z" fill="#047857"/>
+  <circle cx="192" cy="274" r="56" fill="#6ee7b7"/>
+  <path d="M134 262 C138 212 246 206 250 262 C234 240 214 234 194 238 C170 242 148 250 134 262 Z" fill="#047857"/>
+  <path d="M224 204 L202 192 L202 216 Z M224 204 L246 192 L246 216 Z" fill="#fbbf24"/>
+  <circle cx="224" cy="204" r="7" fill="#f59e0b"/>
+  <!-- boy (short hair), in front -->
+  <path d="M252 452 V384 a76 76 0 0 1 76-76 h2 a76 76 0 0 1 76 76 V452 Z" fill="url(#b)" stroke="#0b0f17" stroke-width="9" stroke-linejoin="round"/>
+  <circle cx="330" cy="258" r="58" fill="#7dd3fc" stroke="#0b0f17" stroke-width="9"/>
+  <path d="M272 250 a58 58 0 0 1 116 0 q-58-26-116 0 Z" fill="#075985"/>
+  <!-- speech bubble between them -->
+  <g>
+    <rect x="186" y="70" width="140" height="82" rx="30" fill="#ffffff"/>
+    <path d="M240 148 l16 30 l16 -30 Z" fill="#ffffff"/>
+    <circle cx="222" cy="111" r="9" fill="#0b0f17"/>
+    <circle cx="256" cy="111" r="9" fill="#0b0f17"/>
+    <circle cx="290" cy="111" r="9" fill="#0b0f17"/>
+  </g>
+</svg>
