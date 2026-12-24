@@ -23,10 +23,11 @@
     compat: { icon: '💞', name: 'اختبار التوافق', desc: '8 أسئلة وتعرفوا نسبتكم' },
     tod: { icon: '🔥', name: 'صراحة وتحدي', desc: 'أسئلة وتحديات ممتعة' }
   };
-  const ORDER = ['xo', 'c4', 'memory', 'rps', 'trivia', 'number', 'dots', 'ships', 'reaction', 'wyr', 'compat', 'tod'];
+  META.war = { icon: '⚔️', name: 'حرب الجيوش', desc: 'خطط واخدع ووقّع القائد' };
+  const ORDER = ['war', 'xo', 'c4', 'memory', 'rps', 'trivia', 'number', 'dots', 'ships', 'reaction', 'wyr', 'compat', 'tod'];
 
   /** idle | pending (I invited) | invited (I was invited) | active */
-  const G = { phase: 'idle', type: null, view: null, minimized: false, prevTurn: null, draft: null, seen: [], goRound: 0, goAt: 0 };
+  const G = { phase: 'idle', type: null, view: null, minimized: false, prevTurn: null, draft: null, seen: [], goRound: 0, goAt: 0, pick: null, spin: 0, seq: 0 };
 
   /* ------------------------------------------------------------ helpers */
 
@@ -533,6 +534,100 @@
     return `مستنيين ${partner()}`;
   };
 
+  const WAR = { L: ['👑', 'القائد'], I: ['🛡️', 'مشاة'], A: ['🏹', 'رماة'], C: ['🐎', 'فرسان'] };
+  const LAND = { M: '⛰️', F: '🌲', T: '🗼', '~': '', '=': '', '.': '' };
+
+  R.war = (v, body) => {
+    const started = v.ready[0] && v.ready[1];
+    const flip = (i) => (v.you === 0 ? i : 48 - i); // my army is always at the bottom
+    const home = (i) => flip(i) >= 35;
+    const at = (i) => v.units.find((u) => u.at === i);
+    const sel = at(G.pick);
+    if (!sel || sel.s !== v.you) G.pick = null;
+    const chosen = at(G.pick);
+
+    const count = (s) => v.units.filter((u) => u.s === s).length;
+    if (started) body.append(el('div', 'war-info', v.over ? 'انتهت المعركة' : `${v.turn === v.you ? 'أوامرك' : 'أوامر الخصم'}: ${'⚔️'.repeat(v.ap)} • فاضل ${v.left} دور • جيشك ${count(v.you)}`));
+
+    const board = el('div', 'war-board');
+    board.style.setProperty('--spin', `${G.spin}deg`);
+    const fresh = v.last && G.seq !== v.last.seq;
+    for (let d = 0; d < 49; d++) {
+      const i = flip(d);
+      const u = at(i);
+      const land = v.map[i];
+      const cell = el('button', `war-c t${'.MFT~='.indexOf(land)}`);
+      cell.type = 'button';
+      if (LAND[land]) cell.append(el('span', 'war-land', LAND[land]));
+      const target = started ? chosen && chosen.to.includes(i) : chosen && home(i) && i !== G.pick;
+      if (target) cell.classList.add(u && started ? 'hit' : 'go');
+      if (i === G.pick) cell.classList.add('sel');
+      if (v.last && v.last.to === i && v.last.fight && fresh) cell.classList.add('clash');
+      if (u) {
+        const unit = el('span', `war-u ${u.s === v.you ? 'me' : 'them'}`);
+        unit.append(el('b', '', u.k ? WAR[u.k][0] : '❔'));
+        if (u.s === v.you && u.seen) unit.append(el('small', '', '👁'));
+        if (fresh && v.last.to === i && !v.last.fight) {
+          const from = flip(v.last.from);
+          unit.style.setProperty('--dx', `${((from % 7) - (d % 7)) * 100}%`);
+          unit.style.setProperty('--dy', `${(Math.floor(from / 7) - Math.floor(d / 7)) * 100}%`);
+          unit.classList.add('walk');
+        }
+        cell.append(unit);
+      }
+      cell.setAttribute('aria-label', `خانة ${d + 1}${u ? ` ${u.k ? WAR[u.k][1] : 'قطعة مجهولة'}` : ''}`);
+      cell.addEventListener('click', () => {
+        if (chosen && target) {
+          G.pick = null;
+          act({ t: started ? 'mv' : 'swap', i: chosen.at, n: i });
+          return;
+        }
+        G.pick = u && u.s === v.you && i !== G.pick && (!started || u.to.length) ? i : null;
+        renderGame();
+      });
+      board.append(cell);
+    }
+    if (v.last) G.seq = v.last.seq;
+    const scene = el('div', 'war-scene');
+    scene.append(board);
+    body.append(scene);
+
+    const bar = el('div', 'tod-row');
+    const turnBoard = (deg) => () => {
+      G.spin += deg;
+      renderGame();
+    };
+    bar.append(button('⟲', 'g-btn', turnBoard(-45)), button('⟳', 'g-btn', turnBoard(45)));
+    let status;
+    if (!started) {
+      const mine = v.ready[v.you];
+      const mix = button('🔀 خلط', 'g-btn', () => act({ t: 'shuffle' }));
+      const ok = button(mine ? '✔ جاهز' : 'ابدأ المعركة', 'g-btn primary', () => act({ t: 'ready' }));
+      mix.disabled = ok.disabled = mine;
+      bar.append(mix, ok);
+      status = mine ? `مستنيين ${partner()}..` : 'رتّب جيشك';
+    } else if (v.over) {
+      bar.append(againButton());
+      status = resultLine(v, v.winner);
+    } else {
+      const end = button('إنهاء الدور', 'g-btn', () => act({ t: 'end' }));
+      end.disabled = v.turn !== v.you;
+      bar.append(end);
+      status = v.turn === v.you ? 'دورك' : `دور ${partner()}`;
+    }
+    body.append(bar);
+    v.log
+      .slice()
+      .reverse()
+      .forEach((l) => {
+        const who = l.by === v.you ? 'أنت' : partner();
+        const end = l.lost === null ? (l.shot ? 'صدّ السهام' : 'تعادل') : l.lost === v.you ? 'خسرت قطعة' : 'كسبت قطعة';
+        body.append(el('div', 'g-hint', `${who}: ${WAR[l.a][0]} ${l.x} ضد ${WAR[l.d][0]} ${l.y} ← ${end}`));
+      });
+    body.append(el('div', 'g-hint war-help', 'دوس على قطعتك وبعدين على الهدف • 🛡️ تغلب 🐎 • 🐎 تغلب 🏹 • 🏹 تغلب 🛡️ (+2) • كل صاحب جنبك +1 (لحد 2) • ⛰️ +1 • 🌲 بتخبّيك • 🗼 أمر زيادة • وقّع 👑 تكسب'));
+    return status;
+  };
+
   /* ------------------------------------------------------------ stage / hub UI */
 
   let exitTimer = null;
@@ -571,8 +666,10 @@
 
   function applyMinimized() {
     stage.classList.toggle('min', G.minimized);
+    stage.classList.toggle('full', G.type === 'war' && !G.minimized);
     const m = $('gs-min');
-    if (m) m.textContent = G.minimized ? '▴' : '▾';
+    if (m) m.textContent = G.type === 'war' ? (G.minimized ? '⚔️ ارجع' : '💬 الشات') : G.minimized ? '▴' : '▾';
+    if (m && G.minimized) m.classList.remove('news');
     toggleBtn.classList.toggle('active', G.phase === 'active' && !G.minimized);
   }
 
@@ -632,8 +729,11 @@
     G.draft = null;
     G.seen = [];
     G.goRound = 0;
+    G.pick = null;
+    G.spin = 0;
+    G.seq = 0;
     stage.classList.add('hidden');
-    stage.classList.remove('min');
+    stage.classList.remove('min', 'full');
     stage.innerHTML = '';
     hub.classList.add('hidden');
     S.closeBanner('game');
@@ -697,6 +797,9 @@
     G.draft = null;
     G.seen = [];
     G.goRound = 0;
+    G.pick = null;
+    G.spin = 0;
+    G.seq = 0;
     buildStageShell();
     renderGame();
     S.system(`بدأت لعبة ${gameName(d.game)} 🎉`);
@@ -707,6 +810,12 @@
     if (G.phase !== 'active' || d.game !== G.type) return;
     G.view = d.view;
     renderGame();
+  });
+
+  // a chat message arrived while the battle covers the chat
+  S.on('message', () => {
+    const m = $('gs-min');
+    if (m && G.type === 'war' && !G.minimized) m.classList.add('news');
   });
 
   S.on('game_declined', () => {

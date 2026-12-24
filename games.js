@@ -846,6 +846,143 @@ GAMES.tod = {
   }
 };
 
+/* ---- War of armies (7x7, hidden pieces, no luck) ---- */
+const WAR_MAP = '.......' + '.......' + '.M...F.' + '~=~T~=~' + '.F...M.' + '.......' + '.......'; // symmetric for both sides
+const WAR_ARMY = ['L', 'I', 'I', 'A', 'A', 'C', 'C']; // leader, infantry, archers, cavalry
+const WAR_POWER = { L: 2, I: 2, A: 2, C: 3 };
+const WAR_BEATS = { I: 'C', C: 'A', A: 'I' };
+const WAR_TURNS = 30;
+const warDist = (a, b) => Math.abs(Math.floor(a / 7) - Math.floor(b / 7)) + Math.abs((a % 7) - (b % 7));
+const warNear = (i) => [i - 7, i + 7, i % 7 ? i - 1 : -1, i % 7 < 6 ? i + 1 : -1].filter((x) => x >= 0 && x < 49);
+const warAt = (g, i) => g.units.find((u) => u.at === i);
+const warHome = (s) => Array.from({ length: 14 }, (_, k) => (s === 0 ? 35 + k : k));
+
+function warDeploy(g, s) {
+  const cells = shuffle(warHome(s));
+  g.units = g.units.filter((u) => u.s !== s);
+  WAR_ARMY.forEach((k, n) => g.units.push({ s, k, at: cells[n], seen: false }));
+}
+
+/** Legal targets of one unit: moves and attacks. */
+function warTargets(g, u) {
+  const out = new Set();
+  const open = (i) => WAR_MAP[i] !== '~' && !(u.k === 'C' && WAR_MAP[i] === 'M');
+  warNear(u.at).filter(open).forEach((i) => {
+    const there = warAt(g, i);
+    if (!there || there.s !== u.s) out.add(i);
+    if (u.k === 'C' && !there) {
+      warNear(i).filter(open).forEach((j) => {
+        const far = warAt(g, j);
+        if (!far || far.s !== u.s) out.add(j);
+      });
+    }
+  });
+  if (u.k === 'A') g.units.forEach((e) => e.s !== u.s && warDist(u.at, e.at) === 2 && out.add(e.at));
+  return [...out];
+}
+
+/** Strength in one battle: type + mountain + counter bonus + up to 2 adjacent friends. */
+function warStrength(g, u, enemy) {
+  const friends = g.units.filter((f) => f !== u && f.s === u.s && warDist(f.at, u.at) === 1).length;
+  return WAR_POWER[u.k] + (WAR_MAP[u.at] === 'M' ? 1 : 0) + (WAR_BEATS[u.k] === enemy.k ? 2 : 0) + Math.min(2, friends);
+}
+
+function warFinish(g, winner) {
+  g.over = true;
+  g.winner = winner;
+  if (winner !== 'draw') g.scores[winner]++;
+}
+
+function warEndTurn(g) {
+  g.played++;
+  g.turn = other(g.turn);
+  g.moved = [];
+  const tower = warAt(g, WAR_MAP.indexOf('T'));
+  g.ap = tower && tower.s === g.turn ? 3 : 2;
+  if (g.played >= WAR_TURNS) {
+    const value = (s) => g.units.filter((u) => u.s === s).reduce((t, u) => t + WAR_POWER[u.k], 0);
+    warFinish(g, value(0) === value(1) ? 'draw' : value(0) > value(1) ? 0 : 1);
+  }
+}
+
+GAMES.war = {
+  init(g) {
+    g.starter = g.starter === undefined ? rand(2) : g.starter;
+    g.units = [];
+    warDeploy(g, 0);
+    warDeploy(g, 1);
+    Object.assign(g, { ready: [false, false], turn: g.starter, ap: 2, moved: [], played: 0, log: [], last: null, seq: 0, over: false, winner: null });
+  },
+  act(g, s, a) {
+    if (a.t === 'again') {
+      if (!g.over) return false;
+      g.starter = other(g.starter);
+      GAMES.war.init(g);
+      return true;
+    }
+    if (s !== 0 && s !== 1) return false;
+    const started = g.ready[0] && g.ready[1];
+    if (!started) {
+      if (g.ready[s]) return false;
+      if (a.t === 'ready') g.ready[s] = true;
+      else if (a.t === 'shuffle') warDeploy(g, s);
+      else if (a.t === 'swap') {
+        const u = warAt(g, a.i);
+        if (!u || u.s !== s || !warHome(s).includes(a.n)) return false;
+        const v = warAt(g, a.n);
+        if (v) v.at = u.at;
+        u.at = a.n;
+      } else return false;
+      return true;
+    }
+    if (g.over || s !== g.turn) return false;
+    if (a.t === 'end') {
+      warEndTurn(g);
+      return true;
+    }
+    const u = a.t === 'mv' && warAt(g, a.i);
+    if (!u || u.s !== s || g.moved.includes(u) || !warTargets(g, u).includes(a.n)) return false;
+    const foe = warAt(g, a.n);
+    const shot = Boolean(foe) && u.k === 'A' && warDist(u.at, a.n) === 2;
+    g.last = { from: u.at, to: a.n, fight: Boolean(foe), seq: ++g.seq };
+    if (!foe) u.at = a.n;
+    else {
+      const x = warStrength(g, u, foe);
+      const y = warStrength(g, foe, u);
+      u.seen = foe.seen = true;
+      const dead = x > y ? foe : x < y && !shot ? u : null;
+      g.log.push({ by: s, a: u.k, d: foe.k, x, y, lost: dead ? dead.s : null, shot });
+      if (g.log.length > 3) g.log.shift();
+      if (dead) g.units.splice(g.units.indexOf(dead), 1);
+      if (dead === foe && !shot) u.at = a.n;
+      if (dead && dead.k === 'L') {
+        warFinish(g, other(dead.s));
+        return true;
+      }
+    }
+    g.moved.push(u);
+    g.ap--;
+    if (g.ap <= 0) warEndTurn(g);
+    return true;
+  },
+  view(g, s) {
+    const started = g.ready[0] && g.ready[1];
+    const scouts = g.units.filter((u) => u.s === s);
+    // enemy types stay on the server until a battle; forest hides the piece itself
+    const units = g.units
+      .filter((u) => u.s === s || g.over || WAR_MAP[u.at] !== 'F' || scouts.some((m) => warDist(m.at, u.at) === 1))
+      .map((u) => ({
+        at: u.at,
+        s: u.s,
+        k: u.s === s || u.seen || g.over ? u.k : null,
+        seen: u.seen,
+        to: started && !g.over && u.s === s && g.turn === s && !g.moved.includes(u) ? warTargets(g, u).filter((i) => !(WAR_MAP[i] === 'F' && u.k === 'A' && warDist(u.at, i) === 2 && !scouts.some((m) => warDist(m.at, i) === 1))) : []
+      }));
+    const last = g.last && (units.some((u) => u.at === g.last.to) || g.last.fight) ? g.last : null;
+    return { you: s, map: WAR_MAP, units, ready: g.ready, turn: started ? g.turn : undefined, ap: g.ap, left: WAR_TURNS - g.played, log: g.log, last, over: g.over, winner: g.winner, scores: g.scores };
+  }
+};
+
 /* ------------------------------------------------------------------ API */
 
 function createGame(type, now = Date.now()) {
