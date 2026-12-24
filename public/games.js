@@ -12,21 +12,21 @@
   const META = {
     xo: { icon: '❌⭕', name: 'إكس أو', desc: 'اللعبة الكلاسيكية' },
     c4: { icon: '🔴🟡', name: '4 في صف', desc: 'وصّل 4 قبل خصمك' },
-    memory: { icon: '🧠', name: 'لعبة الذاكرة', desc: 'دوّر على الأزواج' },
+    memory: { icon: '🧠', name: 'الذاكرة', desc: '8 أزواج، مين يجمع أكتر؟' },
     rps: { icon: '✊✋✌️', name: 'حجر ورقة مقص', desc: 'اختيار سري والنتيجة للاتنين' },
     trivia: { icon: '🏆', name: 'سباق المعلومات', desc: '10 أسئلة، الأسرع بياخد نقط أكتر' },
-    number: { icon: '🔢', name: 'خمّن الرقم', desc: 'رقم من 1 لـ 100' },
-    hangman: { icon: '🔤', name: 'المشنقة', desc: 'كملوا الكلمة سوا' },
+    number: { icon: '🔢', name: 'خمّن الرقم', desc: 'ساخن ولا بارد؟ من 1 لـ 100' },
+    dots: { icon: '🟩', name: 'قفّل المربعات', desc: 'ارسم خط واكسب المربع' },
+    ships: { icon: '🚢', name: 'حرب السفن', desc: 'خبّي سفنك واضرب سفنه' },
     reaction: { icon: '⚡', name: 'اضغط بسرعة', desc: 'مين أسرع إصبع؟' },
     wyr: { icon: '🤔', name: 'هتختار إيه؟', desc: 'اختاروا وشوفوا هتتفقوا ولا لأ' },
     compat: { icon: '💞', name: 'اختبار التوافق', desc: '8 أسئلة وتعرفوا نسبتكم' },
     tod: { icon: '🔥', name: 'صراحة وتحدي', desc: 'أسئلة وتحديات ممتعة' }
   };
-  const ORDER = ['xo', 'c4', 'memory', 'rps', 'trivia', 'number', 'hangman', 'reaction', 'wyr', 'compat', 'tod'];
-  const AR_KEYS = Array.from('ابتثجحخدذرزسشصضطظعغفقكلمنهوية');
+  const ORDER = ['xo', 'c4', 'memory', 'rps', 'trivia', 'number', 'dots', 'ships', 'reaction', 'wyr', 'compat', 'tod'];
 
   /** idle | pending (I invited) | invited (I was invited) | active */
-  const G = { phase: 'idle', type: null, view: null, minimized: false, prevTurn: null, draft: '' };
+  const G = { phase: 'idle', type: null, view: null, minimized: false, prevTurn: null, draft: null, seen: [], goRound: 0, goAt: 0 };
 
   /* ------------------------------------------------------------ helpers */
 
@@ -143,136 +143,202 @@
     return v.over ? resultLine(v, v.winner) : v.turn === v.you ? 'دورك.. اختار عمود' : `دور ${partner()}`;
   };
 
+  /** Two player chips; the one whose turn it is lights up. */
+  function duelBar(v, points, turn) {
+    const bar = el('div', 'duel-bar');
+    [v.you, 1 - v.you].forEach((slot) => {
+      const chip = el('div', `duel-p ${slot === v.you ? 'me' : 'them'}${turn === slot ? ' turn' : ''}`);
+      chip.append(el('span', 'duel-name', slot === v.you ? 'أنت' : partner()), el('b', '', String(points[slot])));
+      bar.append(chip);
+    });
+    return bar;
+  }
+
+  /** Rounds won so far (only shown after the first finished round). */
+  function matchLine(v, body) {
+    if (v.scores[0] || v.scores[1]) body.append(el('div', 'g-hint', `الجولات: أنت ${v.scores[v.you]} - ${v.scores[1 - v.you]} ${partner()}`));
+  }
+
   R.memory = (v, body) => {
-    body.append(scoreBar(v));
+    body.append(duelBar(v, v.pairs, v.over ? -1 : v.turn));
     const locked = v.st.filter((s) => s === 1).length >= 2;
     const grid = el('div', 'mem-grid');
     v.cards.forEach((face, i) => {
-      const b = el('button', 'mem-card');
+      const b = el('button', 'mem-card', v.st[i] === 0 ? '؟' : face);
       b.type = 'button';
-      if (v.st[i] === 0) {
-        b.textContent = '❓';
-      } else {
-        b.textContent = face;
+      b.setAttribute('aria-label', v.st[i] === 0 ? `كارت ${i + 1}` : face);
+      if (v.st[i] !== 0) {
         b.classList.add('up');
+        if (!G.seen[i]) b.classList.add('flip'); // animate only the card that was just opened
         if (v.st[i] === 2) b.classList.add(v.owner[i] === v.you ? 'mine' : 'theirs');
+        else if (locked) b.classList.add('miss');
       }
       b.disabled = v.over || v.turn !== v.you || v.st[i] !== 0 || locked;
       b.addEventListener('click', () => act({ t: 'flip', i }));
       grid.append(b);
     });
+    G.seen = v.st.map((s) => s !== 0);
     body.append(grid);
-    if (v.over) body.append(againButton());
-    return v.over ? resultLine(v, v.winner) : v.turn === v.you ? 'دورك.. اقلب كارتين' : `دور ${partner()}`;
+    if (v.over) {
+      matchLine(v, body);
+      body.append(againButton());
+      return resultLine(v, v.winner);
+    }
+    let note = `فاضل ${v.st.filter((s) => s !== 2).length / 2} أزواج • الزوج الصح بيديك دور كمان`;
+    if (v.note) {
+      const who = v.note.by === v.you ? 'أنت' : partner();
+      note = v.note.ok ? `✨ ${who}: زوج صح! ودور كمان` : '❌ مش زوج.. احفظ أماكنهم';
+    }
+    body.append(el('div', 'g-hint', note));
+    return v.turn === v.you ? 'دورك.. اقلب كارتين' : `دور ${partner()}`;
   };
 
+  const HEAT = { hot: '🔥 قريب جداً', warm: '♨️ دافي', cold: '❄️ بعيد' };
+
   R.number = (v, body) => {
-    body.append(scoreBar(v));
-    body.append(el('div', 'num-range', v.over ? `الرقم كان ${v.secret} 🎯` : `الرقم بين ${v.lo} و ${v.hi}`));
-    if (!v.over) {
-      const row = el('div', 'num-row');
-      const input = el('input', 'num-input');
-      input.type = 'number';
-      input.inputMode = 'numeric';
-      input.min = '1';
-      input.max = '100';
-      input.placeholder = '؟';
-      input.value = G.draft;
-      input.disabled = v.turn !== v.you;
-      input.addEventListener('input', () => {
-        G.draft = input.value;
-      });
-      const send = () => {
-        const n = Number(input.value);
-        if (!Number.isInteger(n) || n < 1 || n > 100) return;
-        G.draft = '';
-        act({ t: 'guess', n });
-      };
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          send();
-        }
-      });
-      const go = button('خمّن', 'g-btn primary', send);
-      go.disabled = v.turn !== v.you;
-      row.append(input, go);
-      body.append(row);
+    body.append(duelBar(v, v.scores, v.over ? -1 : v.turn));
+
+    const track = el('div', 'num-track');
+    const zone = el('i');
+    zone.style.right = `${v.lo - 1}%`;
+    zone.style.width = `${v.hi - v.lo + 1}%`;
+    track.append(zone);
+    body.append(el('div', 'num-range', v.over ? `الرقم كان ${v.secret} 🎯` : `الرقم بين ${v.lo} و ${v.hi}`), track);
+
+    const last = v.hist[v.hist.length - 1];
+    if (last && !v.over) {
+      const who = last.s === v.you ? 'أنت' : partner();
+      body.append(el('div', `num-last ${last.heat}`, `${who}: ${last.n} • ${last.h === 'up' ? 'الرقم أكبر ⬆️' : 'الرقم أصغر ⬇️'} • ${HEAT[last.heat]}`));
     }
+
+    if (!v.over) {
+      // slider + steppers: no keyboard popping up over the game on phones
+      const mine = v.turn === v.you;
+      if (G.draft === null || G.draft < v.lo || G.draft > v.hi) G.draft = Math.floor((v.lo + v.hi) / 2);
+      const range = el('input', 'num-slider');
+      range.type = 'range';
+      range.min = String(v.lo);
+      range.max = String(v.hi);
+      range.value = String(G.draft);
+      range.disabled = !mine;
+      range.setAttribute('aria-label', 'اختار رقم');
+      const go = button('', 'g-btn primary num-go', () => act({ t: 'guess', n: G.draft }));
+      go.disabled = !mine;
+      const set = (n) => {
+        G.draft = Math.min(v.hi, Math.max(v.lo, n));
+        range.value = String(G.draft);
+        go.textContent = mine ? `خمّن ${G.draft}` : 'استنى دورك';
+      };
+      range.addEventListener('input', () => set(Number(range.value)));
+      const minus = button('−', 'g-btn num-step', () => set(G.draft - 1));
+      const plus = button('+', 'g-btn num-step', () => set(G.draft + 1));
+      minus.disabled = plus.disabled = !mine;
+      set(G.draft);
+      const row = el('div', 'num-row');
+      row.append(minus, go, plus);
+      body.append(range, row);
+    }
+
     const hist = el('div', 'num-hist');
     v.hist
-      .slice(-6)
+      .slice(0, v.over ? undefined : -1)
+      .slice(-4)
       .reverse()
       .forEach((h) => {
         const who = h.s === v.you ? 'أنت' : partner();
-        const hint = h.h === 'up' ? '⬆️ أعلى' : h.h === 'down' ? '⬇️ أقل' : '🎯 صح!';
+        const hint = h.h === 'up' ? '⬆️' : h.h === 'down' ? '⬇️' : '🎯';
         hist.append(el('span', `num-chip ${h.h}`, `${who}: ${h.n} ${hint}`));
       });
     body.append(hist);
-    if (v.over) body.append(againButton());
+    if (v.over) body.append(againButton('🔁 رقم جديد'));
     return v.over ? resultLine(v, v.winner) : v.turn === v.you ? 'دورك.. خمّن' : `دور ${partner()}`;
   };
 
-  function gallows(wrong) {
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 120 120');
-    svg.setAttribute('class', 'hang-svg');
-    const parts = [
-      ['line', { x1: 10, y1: 112, x2: 70, y2: 112 }],
-      ['line', { x1: 25, y1: 112, x2: 25, y2: 10 }],
-      ['line', { x1: 25, y1: 10, x2: 85, y2: 10 }],
-      ['line', { x1: 85, y1: 10, x2: 85, y2: 26 }]
-    ];
-    const body = [
-      ['circle', { cx: 85, cy: 36, r: 10 }],
-      ['line', { x1: 85, y1: 46, x2: 85, y2: 78 }],
-      ['line', { x1: 85, y1: 54, x2: 70, y2: 68 }],
-      ['line', { x1: 85, y1: 54, x2: 100, y2: 68 }],
-      ['line', { x1: 85, y1: 78, x2: 72, y2: 98 }],
-      ['line', { x1: 85, y1: 78, x2: 98, y2: 98 }]
-    ];
-    const draw = ([tag, attrs]) => {
-      const node = document.createElementNS(ns, tag);
-      Object.entries(attrs).forEach(([k, val]) => node.setAttribute(k, String(val)));
-      node.setAttribute('fill', 'none');
-      node.setAttribute('stroke', 'currentColor');
-      node.setAttribute('stroke-width', '4');
-      node.setAttribute('stroke-linecap', 'round');
-      svg.append(node);
-    };
-    parts.forEach(draw);
-    body.slice(0, Math.min(wrong, 6)).forEach(draw);
-    return svg;
-  }
-
-  R.hangman = (v, body) => {
-    body.append(scoreBar(v));
-    const top = el('div', 'hang-top');
-    const side = el('div', 'hang-side');
-    side.append(el('span', 'hang-cat', `التصنيف: ${v.cat}`), el('span', 'hang-lives', '❤️'.repeat(Math.max(0, v.lives)) + '🖤'.repeat(Math.max(0, 6 - v.lives))));
-    top.append(gallows(v.wrong.length), side);
-    body.append(top);
-    const word = el('div', 'hang-word');
-    v.mask.forEach((ch) => word.append(el('span', `hang-l${ch ? ' on' : ''}`, ch || '')));
-    body.append(word);
-    const keys = el('div', 'hang-keys');
-    AR_KEYS.forEach((k) => {
-      const b = el('button', 'hang-k', k);
-      b.type = 'button';
-      const used = v.guessed.includes(k);
-      if (used) b.classList.add(v.wrong.includes(k) ? 'bad' : 'good');
-      b.disabled = used || v.over || v.turn !== v.you;
-      b.addEventListener('click', () => act({ t: 'letter', l: k }));
-      keys.append(b);
-    });
-    body.append(keys);
-    if (v.over) {
-      const answer = v.mask.join('');
-      body.append(el('div', 'g-hint', v.won ? `الكلمة: ${answer}` : `الكلمة كانت: ${answer}`), againButton());
-      return v.won ? '🎉 أنقذتوا الرجل!' : '😢 خلصت المحاولات';
+  R.dots = (v, body) => {
+    const count = (slot) => v.boxes.filter((b) => b === slot).length;
+    body.append(duelBar(v, [count(0), count(1)], v.over ? -1 : v.turn));
+    const n = v.size;
+    const board = el('div', 'dots-grid');
+    const who = (slot) => (slot === v.you ? 'me' : 'them');
+    for (let y = 0; y <= n * 2; y++) {
+      for (let x = 0; x <= n * 2; x++) {
+        const r = y >> 1;
+        const c = x >> 1;
+        if (y % 2 === 0 && x % 2 === 0) {
+          board.append(el('span', 'dots-dot'));
+        } else if (y % 2 === 1 && x % 2 === 1) {
+          const owner = v.boxes[r * n + c];
+          board.append(el('span', `dots-box${owner === -1 ? '' : ` ${who(owner)}`}`, owner === -1 ? '' : owner === v.you ? '✓' : '★'));
+        } else {
+          const flat = y % 2 === 0;
+          const i = flat ? r * n + c : n * (n + 1) + r * (n + 1) + c;
+          const owner = v.edges[i];
+          const b = el('button', `dots-line ${flat ? 'h' : 'v'}${owner === -1 ? '' : ` ${who(owner)}`}${i === v.last ? ' last' : ''}`);
+          b.type = 'button';
+          b.setAttribute('aria-label', `خط ${i + 1}`);
+          b.disabled = v.over || v.turn !== v.you || owner !== -1;
+          b.addEventListener('click', () => act({ t: 'line', i }));
+          board.append(b);
+        }
+      }
     }
-    return v.turn === v.you ? 'دورك.. اختار حرف' : `دور ${partner()}`;
+    body.append(board);
+    if (v.over) {
+      matchLine(v, body);
+      body.append(againButton());
+      return resultLine(v, v.winner);
+    }
+    body.append(el('div', 'g-hint', 'اللي يقفّل مربع ياخده ويلعب تاني'));
+    return v.turn === v.you ? 'دورك' : `دور ${partner()}`;
+  };
+
+  R.ships = (v, body) => {
+    const icons = { hit: '💥', miss: '•', ship: '🚢', '': '' };
+    const sea = (cells, cls, onFire) => {
+      const grid = el('div', `sea ${cls}`);
+      grid.style.gridTemplateColumns = `repeat(${v.size}, 1fr)`;
+      cells.forEach((state, i) => {
+        const b = el(onFire ? 'button' : 'span', `sea-c ${state}`, icons[state]);
+        if (onFire) {
+          b.type = 'button';
+          b.setAttribute('aria-label', `خانة ${i + 1}`);
+          b.disabled = v.over || v.turn !== v.you || state !== '';
+          b.addEventListener('click', () => onFire(i));
+        }
+        grid.append(b);
+      });
+      return grid;
+    };
+
+    if (!(v.ready[0] && v.ready[1])) {
+      body.append(el('div', 'g-hint', 'دي أماكن سفنك (الخصم مش شايفها)'), sea(v.own, 'big'));
+      const row = el('div', 'tod-row');
+      const mine = v.ready[v.you];
+      const mix = button('🔀 غيّر الأماكن', 'g-btn', () => act({ t: 'shuffle' }));
+      const ok = button(mine ? '✔ جاهز' : 'أنا جاهز', 'g-btn primary', () => act({ t: 'ready' }));
+      mix.disabled = ok.disabled = mine;
+      row.append(mix, ok);
+      body.append(row);
+      return mine ? `مستنيين ${partner()}..` : v.ready[1 - v.you] ? `${partner()} جاهز! دورك` : 'رتّب سفنك';
+    }
+
+    const wrap = el('div', 'sea-wrap');
+    const main = el('div', 'sea-col');
+    main.append(el('span', 'sea-label', v.over ? 'بحر الخصم' : `اضرب هنا • فاضله ${v.left} سفن`), sea(v.enemy, 'big', (i) => act({ t: 'fire', i })));
+    const side = el('div', 'sea-col');
+    side.append(el('span', 'sea-label', 'سفنك'), sea(v.own, 'small'));
+    wrap.append(main, side);
+    body.append(wrap);
+    if (v.note) {
+      const who = v.note.by === v.you ? 'أنت' : partner();
+      body.append(el('div', 'g-hint', v.note.sunk ? `💥 ${who}: سفينة غرقت!` : v.note.hit ? `🎯 ${who}: إصابة! ضربة كمان` : `🌊 ${who}: في المية`));
+    }
+    if (v.over) {
+      matchLine(v, body);
+      body.append(againButton());
+      return resultLine(v, v.winner);
+    }
+    return v.turn === v.you ? 'دورك.. اضرب' : `دور ${partner()}`;
   };
 
   R.wyr = (v, body) => {
@@ -378,28 +444,67 @@
   };
 
   R.reaction = (v, body) => {
-    body.append(scoreBar(v));
-    const pad = el('button', `react-pad ${v.phase}`);
-    pad.type = 'button';
+    body.append(duelBar(v, v.pts, -1));
+
+    const dots = el('div', 'react-rounds');
+    for (let i = 0; i < v.total; i++) {
+      const w = v.hist[i];
+      const cls = w === undefined ? (i === v.round - 1 && !v.over ? 'now' : '') : w === null ? 'none' : w === v.you ? 'me' : 'them';
+      dots.append(el('i', cls));
+    }
+    body.append(dots);
+
+    if (v.phase === 'ready') {
+      const mine = v.ready[v.you];
+      body.append(el('div', 'g-hint', `${v.total} جولات • استنى اللون الأخضر واضغط بأسرع ما عندك. لو ضغطت والشاشة حمرا تخسر الجولة`));
+      const ok = button(mine ? '✔ جاهز' : 'أنا جاهز ⚡', 'g-btn primary react-ready', () => act({ t: 'ready' }));
+      ok.disabled = mine;
+      body.append(ok);
+      return mine ? `مستنيين ${partner()}..` : v.ready[1 - v.you] ? `${partner()} جاهز! دورك` : 'جاهز؟';
+    }
+
+    if (v.phase === 'go' && G.goRound !== v.round) {
+      G.goRound = v.round;
+      G.goAt = performance.now();
+    }
+
     let label = '';
-    if (v.phase === 'wait') label = 'استنى... 🔴';
-    else if (v.phase === 'go') label = 'اضغط دلوقتي! 🟢';
-    else if (v.phase === 'result' && v.res) {
-      if (v.res.falseStart !== undefined) {
-        label = v.res.falseStart === v.you ? 'ضغطت بدري! ❌' : `${partner()} ضغط بدري ❌`;
-      } else {
-        label = v.res.winner === v.you ? `أسرع! ⚡ ${v.res.ms}ms` : `${partner()} أسرع (${v.res.ms}ms)`;
-      }
-    } else if (v.over) label = v.winner === 'draw' ? 'تعادل 🤝' : v.winner === v.you ? '🏆 فزت!' : `🏆 ${partner()} فاز`;
-    pad.textContent = label;
-    pad.disabled = v.phase === 'result' || v.over;
-    pad.addEventListener('pointerdown', (e) => {
+    let look = v.phase;
+    if (v.phase === 'wait') label = 'استنى... ✋';
+    else if (v.phase === 'go') {
+      label = v.pressed ? `مستنيين ${partner()}..` : 'اضغط! ⚡';
+      if (v.pressed) look = 'result';
+    } else if (v.phase === 'result') {
+      const r = v.res;
+      if (r.falseStart !== null) label = r.falseStart === v.you ? 'ضغطت بدري! ❌' : `${partner()} ضغط بدري 😅`;
+      else label = r.winner === v.you ? 'كسبت الجولة ⚡' : r.winner === null ? 'محدش خدها 🤷' : `${partner()} أسرع`;
+    } else label = resultLine(v, v.winner);
+
+    const pad = el('button', `react-pad ${look}`, label);
+    pad.type = 'button';
+    pad.disabled = v.phase === 'result' || v.phase === 'over' || v.pressed;
+    const press = (e) => {
       e.preventDefault();
-      act({ t: 'press' });
+      const a = { t: 'press', i: v.round };
+      if (v.phase === 'go') a.n = Math.round(performance.now() - G.goAt);
+      act(a);
+    };
+    pad.addEventListener('pointerdown', press);
+    pad.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) press(e);
     });
-    body.append(pad, el('div', 'g-hint', `الجولة ${Math.min(v.round, v.total)} من ${v.total} • اضغط أول ما يتحول للأخضر، ولو ضغطت قبلها بتخسر الجولة`));
-    if (v.over) body.append(againButton());
-    return v.over ? 'انتهت الجولات' : v.phase === 'wait' ? 'جهز صباعك..' : v.phase === 'go' ? 'دلوقتي!' : 'نتيجة الجولة';
+    body.append(pad);
+
+    if (v.phase === 'result' && v.res.falseStart === null) {
+      const time = (slot) => (v.res.times[slot] === null ? '—' : `${v.res.times[slot]}ms`);
+      body.append(el('div', 'g-hint', `أنت: ${time(v.you)}  •  ${partner()}: ${time(1 - v.you)}`));
+    }
+    if (v.over) {
+      matchLine(v, body);
+      body.append(againButton());
+      return 'انتهت الجولات';
+    }
+    return `الجولة ${v.round} من ${v.total}`;
   };
 
   R.tod = (v, body) => {
@@ -445,17 +550,17 @@
     });
     minBtn.id = 'gs-min';
     minBtn.setAttribute('aria-label', 'تصغير أو تكبير اللعبة');
-    const exitBtn = button('خروج', 'gs-btn exit', () => {
+    const exitBtn = button('✕ قفل اللعبة', 'gs-btn exit', () => {
       if (exitBtn.classList.contains('confirm')) {
         clearTimeout(exitTimer);
         S.send({ type: 'game_exit' });
         return;
       }
       exitBtn.classList.add('confirm');
-      exitBtn.textContent = 'متأكد؟';
+      exitBtn.textContent = 'تقفلها؟ ✔';
       exitTimer = setTimeout(() => {
         exitBtn.classList.remove('confirm');
-        exitBtn.textContent = 'خروج';
+        exitBtn.textContent = '✕ قفل اللعبة';
       }, 2500);
     });
     head.append(title, status, minBtn, exitBtn);
@@ -475,12 +580,14 @@
     if (G.phase !== 'active' || !G.view || !R[G.type]) return;
     if (!$('gs-body')) buildStageShell();
     const body = $('gs-body');
+    const scrollPos = stage.scrollTop;
     body.innerHTML = '';
     const status = R[G.type](G.view, body);
     const st = $('gs-status');
     if (st) st.textContent = status || '';
     stage.classList.remove('hidden');
     applyMinimized();
+    stage.scrollTop = scrollPos;
 
     const turn = G.view.turn;
     if (turn !== undefined && turn === G.view.you && G.prevTurn !== turn) S.tone(560, 0.07, 0.09);
@@ -522,7 +629,9 @@
     G.view = null;
     G.minimized = false;
     G.prevTurn = null;
-    G.draft = '';
+    G.draft = null;
+    G.seen = [];
+    G.goRound = 0;
     stage.classList.add('hidden');
     stage.classList.remove('min');
     stage.innerHTML = '';
@@ -585,7 +694,9 @@
     G.view = d.view;
     G.minimized = false;
     G.prevTurn = null;
-    G.draft = '';
+    G.draft = null;
+    G.seen = [];
+    G.goRound = 0;
     buildStageShell();
     renderGame();
     S.system(`بدأت لعبة ${gameName(d.game)} 🎉`);

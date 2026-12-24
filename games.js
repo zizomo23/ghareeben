@@ -88,19 +88,6 @@ const TRIVIA = [
   ['عاصمة الإمارات؟', ['دبي', 'الشارقة', 'العين', 'أبوظبي'], 3]
 ];
 
-// Hangman words use only the 28 Arabic letters + ة (already normalized)
-const HANGMAN = [
-  ['حيوان', 'زرافة'], ['حيوان', 'حصان'], ['حيوان', 'غزال'], ['حيوان', 'دلفين'], ['حيوان', 'ثعلب'],
-  ['حيوان', 'بطريق'], ['حيوان', 'سلحفاة'], ['حيوان', 'عصفور'], ['حيوان', 'فراشة'], ['حيوان', 'تمساح'],
-  ['فاكهة', 'برتقال'], ['فاكهة', 'مانجو'], ['فاكهة', 'فراولة'], ['فاكهة', 'بطيخ'], ['فاكهة', 'رمان'],
-  ['فاكهة', 'عنب'], ['فاكهة', 'تفاح'], ['بلد', 'مصر'], ['بلد', 'السعودية'], ['بلد', 'المغرب'],
-  ['بلد', 'فلسطين'], ['بلد', 'الجزائر'], ['بلد', 'العراق'], ['بلد', 'السودان'], ['بلد', 'ليبيا'],
-  ['أكلة', 'كشري'], ['أكلة', 'فلافل'], ['أكلة', 'شاورما'], ['أكلة', 'مكرونة'], ['أكلة', 'كنافة'],
-  ['أكلة', 'ملوخية'], ['أكلة', 'بيتزا'], ['شيء', 'تلفزيون'], ['شيء', 'كمبيوتر'], ['شيء', 'مفتاح'],
-  ['شيء', 'سيارة'], ['شيء', 'طيارة'], ['شيء', 'كرسي'], ['شيء', 'ساعة'], ['شيء', 'شباك']
-];
-const AR_LETTERS = Array.from('ابتثجحخدذرزسشصضطظعغفقكلمنهوية');
-
 const TRUTHS = [
   'إيه أكتر موقف محرج حصلك ومبتنساهوش؟',
   'لو تقدر تغير قرار واحد خدته السنة اللي فاتت، هيكون إيه؟',
@@ -288,14 +275,17 @@ GAMES.c4 = {
 };
 
 /* ---- Memory pairs ---- */
+const MEMORY_PAIRS = 8;
 GAMES.memory = {
   init(g) {
-    const faces = shuffle(MEMORY_EMOJIS).slice(0, 6);
+    const faces = shuffle(MEMORY_EMOJIS).slice(0, MEMORY_PAIRS);
     g.cards = shuffle([...faces, ...faces]);
-    g.st = Array(12).fill(0); // 0 hidden, 1 face up, 2 matched
-    g.owner = Array(12).fill(-1);
+    g.st = Array(MEMORY_PAIRS * 2).fill(0); // 0 hidden, 1 face up, 2 matched
+    g.owner = Array(MEMORY_PAIRS * 2).fill(-1);
+    g.pairs = [0, 0]; // this round only (g.scores counts rounds won)
     g.up = [];
     g.lock = false;
+    g.note = null;
     if (g.starter === undefined) g.starter = rand(2);
     g.turn = g.starter;
     g.over = false;
@@ -315,30 +305,35 @@ GAMES.memory = {
       });
       g.up = [];
       g.lock = false;
+      g.note = null;
       g.turn = other(g.turn);
       return true;
     }
     if (a.t !== 'flip' || g.over || g.lock || s !== g.turn) return false;
     const i = a.i;
-    if (!Number.isInteger(i) || i < 0 || i > 11 || g.st[i] !== 0) return false;
+    if (!Number.isInteger(i) || i < 0 || i >= g.cards.length || g.st[i] !== 0) return false;
     g.st[i] = 1;
     g.up.push(i);
+    g.note = null;
     if (g.up.length === 2) {
       const [x, y] = g.up;
-      if (g.cards[x] === g.cards[y]) {
+      const ok = g.cards[x] === g.cards[y];
+      g.note = { by: s, ok };
+      if (ok) {
         g.st[x] = 2;
         g.st[y] = 2;
         g.owner[x] = s;
         g.owner[y] = s;
-        g.scores[s]++;
+        g.pairs[s]++;
         g.up = [];
         if (g.st.every((v) => v === 2)) {
           g.over = true;
-          g.winner = g.scores[0] === g.scores[1] ? 'draw' : g.scores[0] > g.scores[1] ? 0 : 1;
+          g.winner = g.pairs[0] === g.pairs[1] ? 'draw' : g.pairs[0] > g.pairs[1] ? 0 : 1;
+          if (g.winner !== 'draw') g.scores[g.winner]++;
         }
       } else {
         g.lock = true;
-        g.delays.push({ ms: 1100, a: { t: 'resolve' } });
+        g.delays.push({ ms: 1300, a: { t: 'resolve' } });
       }
     }
     return true;
@@ -349,6 +344,8 @@ GAMES.memory = {
       cards: g.cards.map((c, i) => (g.st[i] === 0 ? null : c)),
       st: g.st,
       owner: g.owner,
+      pairs: g.pairs,
+      note: g.note,
       turn: g.turn,
       over: g.over,
       winner: g.winner,
@@ -378,7 +375,7 @@ GAMES.number = {
     }
     if (a.t !== 'guess' || g.over || s !== g.turn) return false;
     const n = a.n;
-    if (!Number.isInteger(n) || n < 1 || n > 100) return false;
+    if (!Number.isInteger(n) || n < g.lo || n > g.hi) return false;
     let h = 'hit';
     if (n < g.secret) {
       h = 'up';
@@ -387,7 +384,8 @@ GAMES.number = {
       h = 'down';
       g.hi = Math.min(g.hi, n - 1);
     }
-    g.hist.push({ s, n, h });
+    const gap = Math.abs(n - g.secret);
+    g.hist.push({ s, n, h, heat: gap <= 5 ? 'hot' : gap <= 15 ? 'warm' : 'cold' });
     if (g.hist.length > 30) g.hist.shift();
     if (h === 'hit') {
       g.over = true;
@@ -400,62 +398,6 @@ GAMES.number = {
   },
   view(g, s) {
     return { you: s, turn: g.turn, hist: g.hist, lo: g.lo, hi: g.hi, over: g.over, winner: g.winner, secret: g.over ? g.secret : null, scores: g.scores };
-  }
-};
-
-/* ---- Hangman (co-op, alternate guesses) ---- */
-GAMES.hangman = {
-  init(g) {
-    const [cat, word] = pick(HANGMAN);
-    g.cat = cat;
-    g.letters = Array.from(word);
-    g.guessed = [];
-    g.lives = 6;
-    if (g.starter === undefined) g.starter = rand(2);
-    g.turn = g.starter;
-    g.over = false;
-    g.won = false;
-  },
-  act(g, s, a) {
-    if (a.t === 'again') {
-      if (!g.over) return false;
-      g.starter = other(g.starter);
-      GAMES.hangman.init(g);
-      return true;
-    }
-    if (a.t !== 'letter' || g.over || s !== g.turn) return false;
-    const l = a.l;
-    if (typeof l !== 'string' || !AR_LETTERS.includes(l) || g.guessed.includes(l)) return false;
-    g.guessed.push(l);
-    if (g.letters.includes(l)) {
-      g.scores[s] += g.letters.filter((c) => c === l).length;
-      if (g.letters.every((c) => g.guessed.includes(c))) {
-        g.over = true;
-        g.won = true;
-      }
-    } else {
-      g.lives--;
-      if (g.lives <= 0) {
-        g.over = true;
-        g.won = false;
-      }
-    }
-    if (!g.over) g.turn = other(s);
-    return true;
-  },
-  view(g, s) {
-    return {
-      you: s,
-      cat: g.cat,
-      mask: g.letters.map((c) => (g.over || g.guessed.includes(c) ? c : null)),
-      guessed: g.guessed,
-      wrong: g.guessed.filter((c) => !g.letters.includes(c)),
-      lives: g.lives,
-      turn: g.turn,
-      over: g.over,
-      won: g.won,
-      scores: g.scores
-    };
   }
 };
 
@@ -633,25 +575,41 @@ GAMES.trivia = {
   }
 };
 
-/* ---- Reaction duel ---- */
+/* ---- Reaction duel ----
+ * Each phone measures its own reaction time (from the moment IT turned green),
+ * so a slower internet connection doesn't lose the round. */
 const REACTION_ROUNDS = 5;
+const REACTION_MIN_MS = 80;
 GAMES.reaction = {
   init(g) {
     g.round = 1;
     g.over = false;
-    GAMES.reaction.startRound(g);
+    g.winner = null;
+    g.phase = 'ready';
+    g.ready = [false, false];
+    g.pts = [0, 0]; // this match only (g.scores counts matches won)
+    g.hist = [];
+    g.res = null;
+    g.times = [null, null];
   },
   startRound(g) {
     g.phase = 'wait';
     g.res = null;
+    g.times = [null, null];
     g.goAt = 0;
     g.delays.push({ ms: 1500 + rand(2800), a: { t: 'go', r: g.round } });
   },
-  finishRound(g, res) {
+  finishRound(g, falseStart) {
+    const [x, y] = g.times;
+    let winner = null;
+    if (falseStart !== null) winner = other(falseStart);
+    else if (x !== null && (y === null || x < y)) winner = 0;
+    else if (y !== null && (x === null || y < x)) winner = 1;
+    if (winner !== null) g.pts[winner]++;
     g.phase = 'result';
-    g.res = res;
-    g.scores[res.winner]++;
-    g.delays.push({ ms: 2200, a: { t: 'next', r: g.round } });
+    g.res = { winner, falseStart, times: g.times };
+    g.hist.push(winner);
+    g.delays.push({ ms: 2600, a: { t: 'next', r: g.round } });
   },
   act(g, s, a, now) {
     if (a.t === 'again') {
@@ -659,10 +617,22 @@ GAMES.reaction = {
       GAMES.reaction.init(g);
       return true;
     }
+    if (a.t === 'ready') {
+      if (g.phase !== 'ready' || g.ready[s]) return false;
+      g.ready[s] = true;
+      if (g.ready[0] && g.ready[1]) GAMES.reaction.startRound(g);
+      return true;
+    }
     if (a.t === 'go' && s === -1) {
       if (a.r !== g.round || g.phase !== 'wait') return false;
       g.phase = 'go';
       g.goAt = now;
+      g.delays.push({ ms: 5000, a: { t: 'close', r: g.round } });
+      return true;
+    }
+    if (a.t === 'close' && s === -1) {
+      if (a.r !== g.round || g.phase !== 'go') return false;
+      GAMES.reaction.finishRound(g, null);
       return true;
     }
     if (a.t === 'next' && s === -1) {
@@ -670,26 +640,180 @@ GAMES.reaction = {
       if (g.round >= REACTION_ROUNDS) {
         g.over = true;
         g.phase = 'over';
+        g.winner = g.pts[0] === g.pts[1] ? 'draw' : g.pts[0] > g.pts[1] ? 0 : 1;
+        if (g.winner !== 'draw') g.scores[g.winner]++;
         return true;
       }
       g.round++;
       GAMES.reaction.startRound(g);
       return true;
     }
-    if (a.t !== 'press' || g.over) return false;
+    // press: i = round shown on the phone, n = ms measured on the phone (only if it was green)
+    if (a.t !== 'press' || a.i !== g.round) return false;
+    const sawGreen = Number.isInteger(a.n);
     if (g.phase === 'wait') {
-      GAMES.reaction.finishRound(g, { winner: other(s), falseStart: s });
+      if (sawGreen) return false;
+      GAMES.reaction.finishRound(g, s);
       return true;
     }
-    if (g.phase === 'go') {
-      GAMES.reaction.finishRound(g, { winner: s, ms: Math.max(0, now - g.goAt) });
+    if (g.phase !== 'go' || g.times[s] !== null) return false;
+    if (!sawGreen) {
+      GAMES.reaction.finishRound(g, s); // pressed while the screen was still red
       return true;
     }
-    return false;
+    g.times[s] = Math.max(REACTION_MIN_MS, Math.min(a.n, now - g.goAt));
+    if (g.times[other(s)] !== null) GAMES.reaction.finishRound(g, null);
+    else g.delays.push({ ms: 1500, a: { t: 'close', r: g.round } });
+    return true;
   },
   view(g, s) {
-    const winner = g.over ? (g.scores[0] === g.scores[1] ? 'draw' : g.scores[0] > g.scores[1] ? 0 : 1) : null;
-    return { you: s, phase: g.phase, round: g.round, total: REACTION_ROUNDS, res: g.res, scores: g.scores, over: g.over, winner };
+    return {
+      you: s,
+      phase: g.phase,
+      round: g.round,
+      total: REACTION_ROUNDS,
+      ready: g.ready,
+      pressed: g.times[s] !== null,
+      res: g.res,
+      pts: g.pts,
+      hist: g.hist,
+      scores: g.scores,
+      over: g.over,
+      winner: g.winner
+    };
+  }
+};
+
+/* ---- Dots and boxes (3x3) ---- */
+const DOTS = 3;
+const DOTS_H = DOTS * (DOTS + 1); // horizontal edges come first, then vertical
+const boxEdges = (r, c) => [r * DOTS + c, (r + 1) * DOTS + c, DOTS_H + r * (DOTS + 1) + c, DOTS_H + r * (DOTS + 1) + c + 1];
+GAMES.dots = {
+  init(g) {
+    if (g.starter === undefined) g.starter = rand(2);
+    g.edges = Array(DOTS_H * 2).fill(-1);
+    g.boxes = Array(DOTS * DOTS).fill(-1);
+    g.turn = g.starter;
+    g.last = -1;
+    g.over = false;
+    g.winner = null;
+  },
+  act(g, s, a) {
+    if (a.t === 'again') {
+      if (!g.over) return false;
+      g.starter = other(g.starter);
+      GAMES.dots.init(g);
+      return true;
+    }
+    if (a.t !== 'line' || g.over || s !== g.turn) return false;
+    const i = a.i;
+    if (!Number.isInteger(i) || i < 0 || i >= g.edges.length || g.edges[i] !== -1) return false;
+    g.edges[i] = s;
+    g.last = i;
+    let closed = false;
+    g.boxes.forEach((owner, b) => {
+      if (owner !== -1) return;
+      if (boxEdges(Math.floor(b / DOTS), b % DOTS).every((e) => g.edges[e] !== -1)) {
+        g.boxes[b] = s;
+        closed = true;
+      }
+    });
+    if (g.boxes.every((b) => b !== -1)) {
+      g.over = true;
+      g.winner = g.boxes.filter((b) => b === 0).length > g.boxes.length / 2 ? 0 : 1;
+      g.scores[g.winner]++;
+    } else if (!closed) {
+      g.turn = other(s);
+    }
+    return true;
+  },
+  view(g, s) {
+    return { you: s, size: DOTS, edges: g.edges, boxes: g.boxes, turn: g.turn, last: g.last, over: g.over, winner: g.winner, scores: g.scores };
+  }
+};
+
+/* ---- Battleships (5x5) ---- */
+const SEA = 5;
+const FLEET = [3, 2, 2];
+function placeFleet() {
+  for (;;) {
+    const used = new Set();
+    const ships = [];
+    for (const len of FLEET) {
+      const flat = rand(2) === 0;
+      const r = rand(flat ? SEA : SEA - len + 1);
+      const c = rand(flat ? SEA - len + 1 : SEA);
+      const cells = Array.from({ length: len }, (_, k) => (flat ? r * SEA + c + k : (r + k) * SEA + c));
+      if (cells.some((x) => used.has(x))) break;
+      cells.forEach((x) => used.add(x));
+      ships.push(cells);
+    }
+    if (ships.length === FLEET.length) return ships;
+  }
+}
+GAMES.ships = {
+  init(g) {
+    if (g.starter === undefined) g.starter = rand(2);
+    g.fleets = [placeFleet(), placeFleet()];
+    g.shots = [[], []]; // shots[s] = cells that player s fired at
+    g.ready = [false, false];
+    g.turn = g.starter;
+    g.note = null;
+    g.over = false;
+    g.winner = null;
+  },
+  act(g, s, a) {
+    if (a.t === 'again') {
+      if (!g.over) return false;
+      g.starter = other(g.starter);
+      GAMES.ships.init(g);
+      return true;
+    }
+    const started = g.ready[0] && g.ready[1];
+    if (a.t === 'shuffle' || a.t === 'ready') {
+      if (s < 0 || g.ready[s]) return false;
+      if (a.t === 'shuffle') g.fleets[s] = placeFleet();
+      else g.ready[s] = true;
+      return true;
+    }
+    if (a.t !== 'fire' || !started || g.over || s !== g.turn) return false;
+    const i = a.i;
+    if (!Number.isInteger(i) || i < 0 || i >= SEA * SEA || g.shots[s].includes(i)) return false;
+    g.shots[s].push(i);
+    const ship = g.fleets[other(s)].find((cells) => cells.includes(i));
+    const sunk = Boolean(ship) && ship.every((x) => g.shots[s].includes(x));
+    g.note = { by: s, hit: Boolean(ship), sunk };
+    if (g.fleets[other(s)].every((cells) => cells.every((x) => g.shots[s].includes(x)))) {
+      g.over = true;
+      g.winner = s;
+      g.scores[s]++;
+    } else if (!ship) {
+      g.turn = other(s);
+    }
+    return true;
+  },
+  view(g, s) {
+    const foe = other(s);
+    const foeCells = g.fleets[foe].flat();
+    const mineCells = g.fleets[s].flat();
+    return {
+      you: s,
+      size: SEA,
+      ready: g.ready,
+      turn: g.ready[0] && g.ready[1] ? g.turn : undefined,
+      // the opponent's ships are only revealed cell by cell (all of them once the game ends)
+      enemy: Array.from({ length: SEA * SEA }, (_, i) =>
+        g.shots[s].includes(i) ? (foeCells.includes(i) ? 'hit' : 'miss') : g.over && foeCells.includes(i) ? 'ship' : ''
+      ),
+      own: Array.from({ length: SEA * SEA }, (_, i) =>
+        g.shots[foe].includes(i) ? (mineCells.includes(i) ? 'hit' : 'miss') : mineCells.includes(i) ? 'ship' : ''
+      ),
+      left: g.fleets[foe].filter((cells) => !cells.every((x) => g.shots[s].includes(x))).length,
+      note: g.note,
+      over: g.over,
+      winner: g.winner,
+      scores: g.scores
+    };
   }
 };
 
