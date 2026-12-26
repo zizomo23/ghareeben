@@ -373,10 +373,6 @@
             </div>
 
             <div class="chat-controls">
-              <button id="call-btn" type="button" class="control-btn" title="مكالمة صوتية">
-                <span>📞</span>
-                <span class="btn-label">مكالمة</span>
-              </button>
               <button id="games-toggle-btn" type="button" class="control-btn accent-btn" title="العب مع الغريب">
                 <span>🎮</span>
                 <span class="btn-label">ألعاب</span>
@@ -398,15 +394,6 @@
                 <span id="next-btn-text">غريب جديد</span>
               </button>
             </div>
-          </div>
-
-          <!-- Voice call bar -->
-          <div id="call-bar" class="call-bar hidden" role="status">
-            <div class="call-info"><strong id="call-title"></strong><span id="call-status"></span></div>
-            <button id="call-accept" type="button" class="call-action accept hidden">📞 رد</button>
-            <button id="call-mute" type="button" class="call-action hidden" aria-pressed="false">🎙️ كتم</button>
-            <button id="call-end" type="button" class="call-action end">إنهاء</button>
-            <audio id="call-audio" autoplay playsinline></audio>
           </div>
 
           <!-- Games: hub (pick a game) + stage (the live game) -->
@@ -431,7 +418,7 @@
               <button id="reply-cancel" type="button" class="reply-cancel" aria-label="إلغاء الرد">×</button>
             </div>
             <div id="composer-row" class="composer-row">
-              <div id="rec-lock" class="rec-lock hidden" aria-hidden="true"><span>🔒</span><i>⌃</i></div>
+              <div id="rec-lock" class="rec-lock hidden" aria-hidden="true"><span>🔓</span><i>⌃</i><i>⌃</i></div>
             <form id="chat-form" class="chat-form">
               <input id="chat-image-input" type="file" accept="image/*" class="hidden" />
               <button id="attach-image-btn" type="button" class="attach-btn" title="إرسال صورة في الشات" aria-label="إرسال صورة">
@@ -590,6 +577,5 @@
   <script src="/app.js" defer></script>
   <script src="/games.js" defer></script>
   <script src="/extras.js" defer></script>
-  <script src="/calls.js" defer></script>
 </body>
 </html>

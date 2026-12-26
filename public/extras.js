@@ -50,10 +50,15 @@
 
   const elapsedMs = () => (rec ? rec.elapsed + (rec.paused ? 0 : Date.now() - rec.segStart) : 0);
 
+  function setLockProgress(p) {
+    lockEl.style.setProperty('--p', p.toFixed(2));
+    lockEl.classList.toggle('ready', p > 0.75);
+    lockEl.firstElementChild.textContent = p > 0.75 ? '🔒' : '🔓';
+  }
+
   function resetButtonVisual() {
     sendBtn.style.transform = '';
-    lockEl.style.transform = '';
-    lockEl.classList.remove('ready');
+    setLockProgress(0);
     hintEl.style.opacity = '';
   }
 
@@ -107,10 +112,6 @@
 
   async function startRecording(mode) {
     if (rec || starting || !S.isChat()) return false;
-    if (S.inCall && S.inCall()) {
-      S.system('مينفعش تسجّل رسالة صوتية وانت في مكالمة.');
-      return false;
-    }
     if (!navigator.mediaDevices || !window.MediaRecorder) {
       S.system('التسجيل الصوتي مش مدعوم في المتصفح ده، أو محتاج اتصال آمن (HTTPS).');
       return false;
@@ -122,6 +123,11 @@
     } catch (err) {
       starting = false;
       S.system(err && err.name === 'NotAllowedError' ? 'اسمح باستخدام الميكروفون من إعدادات المتصفح عشان تبعت رسالة صوتية 🎤' : 'مقدرتش أشغل الميكروفون.');
+      return false;
+    }
+    if (!S.isChat()) {
+      stream.getTracks().forEach((t) => t.stop());
+      starting = false;
       return false;
     }
     const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
@@ -136,7 +142,7 @@
       elapsed: 0,
       segStart: Date.now(),
       finalMs: 0,
-      mode: gesture && gesture.locked ? 'locked' : mode,
+      mode,
       mime: recorder.mimeType || mime || 'audio/webm',
       timer: null,
       raf: 0,
@@ -159,23 +165,6 @@
       if (sec >= MAX_REC_SEC) stopRecording(false);
     }, 200);
     return true;
-  }
-
-  function lockRecording() {
-    if (!gesture && (!rec || rec.stopping)) return;
-    if (gesture) {
-      gesture.locked = true;
-      try {
-        sendBtn.releasePointerCapture(gesture.id);
-      } catch {
-        /* ignore */
-      }
-    }
-    if (navigator.vibrate) navigator.vibrate(15);
-    if (rec) {
-      rec.mode = 'locked';
-      setMode('locked');
-    }
   }
 
   function stopRecording(cancel) {
@@ -218,11 +207,14 @@
     reader.readAsDataURL(new Blob(state.chunks, { type: state.mime }));
   }
 
-  // WhatsApp-style gestures: long press = record, release = send, slide to the side = cancel,
-  // slide up = lock (hands-free). A quick tap only shows a hint.
+  // Phone (like WhatsApp): long press = record, release = send, slide up = lock, slide sideways = cancel.
+  // Computer: one normal click starts a hands-free recording.
+  const LOCK_PX = 80;
+  const CANCEL_PX = 90;
   const tipEl = el('div', 'rec-tip hidden', 'اضغط مطولاً على المايك للتسجيل');
   $('composer-row').append(tipEl);
   let tipTimer = null;
+  let pointerKind = '';
   function showTip(text) {
     tipEl.textContent = text || 'اضغط مطولاً على المايك للتسجيل';
     tipEl.classList.remove('hidden');
@@ -230,38 +222,77 @@
     tipTimer = setTimeout(() => tipEl.classList.add('hidden'), 1800);
   }
 
+  // forget the finger: the screen goes back to normal or to the locked bar
+  function dropGesture() {
+    if (!gesture) return;
+    clearTimeout(gesture.timer);
+    try {
+      sendBtn.releasePointerCapture(gesture.id);
+    } catch {
+      /* already released */
+    }
+    gesture = null;
+  }
+
+  function lockGesture(g) {
+    g.locked = true;
+    dropGesture();
+    resetButtonVisual();
+    if (navigator.vibrate) navigator.vibrate(20);
+    if (rec) {
+      rec.mode = 'locked';
+      setMode('locked');
+    } // otherwise beginHold() locks it as soon as the microphone opens
+  }
+
+  function cancelGesture(g) {
+    g.cancelled = true;
+    dropGesture();
+    if (rec) stopRecording(true);
+    else setMode(null);
+  }
+
   async function beginHold(g) {
     if (gesture !== g) return;
     g.held = true;
     tipEl.classList.add('hidden');
     if (navigator.vibrate) navigator.vibrate(30);
-    sendBtn.classList.add('rec-hold');
+    // show the lock immediately, opening the microphone can take a moment on phones
+    recTime.textContent = '0:00';
+    setMode('hold');
     const ok = await startRecording('hold');
-    if (!ok) {
-      sendBtn.classList.remove('rec-hold');
-      if (gesture === g) gesture = null;
+    if (!ok || g.cancelled) {
+      if (ok) stopRecording(true);
+      else setMode(null);
+      if (gesture === g) dropGesture();
       return;
     }
-    // finger lifted while the mic was still opening (usually the permission prompt): don't record on its own
-    if (g.released && !g.locked) {
+    if (g.locked) {
+      rec.mode = 'locked';
+      setMode('locked');
+    } else if (g.released) {
+      // finger lifted before the microphone opened (usually the permission prompt)
       stopRecording(true);
       showTip('المايك جاهز، اضغط مطولاً وسجّل');
     }
   }
 
   sendBtn.addEventListener('pointerdown', (e) => {
+    pointerKind = e.pointerType;
+    if (e.pointerType === 'mouse') return; // handled by the click
     if (!sendBtn.classList.contains('mic-mode') || rec || starting || !S.isChat()) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
-    if (gesture) clearTimeout(gesture.timer);
+    dropGesture();
     const r = sendBtn.getBoundingClientRect();
     const g = {
       id: e.pointerId,
       x0: e.clientX,
       y0: e.clientY,
+      axis: '',
       held: false,
       released: false,
       locked: false,
+      cancelled: false,
       timer: null,
       cancelDir: r.left + r.width / 2 < window.innerWidth / 2 ? 1 : -1
     };
@@ -277,25 +308,19 @@
 
   sendBtn.addEventListener('pointermove', (e) => {
     const g = gesture;
-    if (!g || e.pointerId !== g.id || !g.held || g.locked || g.released) return;
-    const dx = (e.clientX - g.x0) * g.cancelDir;
-    const dy = g.y0 - e.clientY;
-    hintEl.style.opacity = String(Math.max(0, 1 - dx / 90));
-    lockEl.style.transform = `translateY(${-Math.min(Math.max(dy, 0), 70)}px)`;
-    lockEl.classList.toggle('ready', dy > 45);
-    sendBtn.style.transform = `translate(${(e.clientX - g.x0) * 0.6}px, ${Math.min(0, -Math.max(dy, 0) * 0.6)}px) scale(1.3)`;
-    if (dy > 70) {
-      resetButtonVisual();
-      lockRecording();
-    } else if (dx > 80 && dx > dy) {
-      if (rec) stopRecording(true);
-      else {
-        gesture = null;
-        g.released = true;
-        sendBtn.classList.remove('rec-hold');
-        resetButtonVisual();
-      }
-    }
+    if (!g || e.pointerId !== g.id || !g.held) return;
+    const dx = Math.max(0, (e.clientX - g.x0) * g.cancelDir);
+    const dy = Math.max(0, g.y0 - e.clientY);
+    // one direction at a time: a thumb moving up never cancels by accident
+    if (Math.max(dx, dy) < 12) g.axis = '';
+    else if (!g.axis) g.axis = dy >= dx * 0.8 ? 'up' : 'side';
+    const up = g.axis === 'up' ? dy : 0;
+    const side = g.axis === 'side' ? dx : 0;
+    setLockProgress(Math.min(1, up / LOCK_PX));
+    hintEl.style.opacity = String(Math.max(0, 1 - side / CANCEL_PX - up / LOCK_PX));
+    sendBtn.style.transform = `translate(${side * g.cancelDir}px, ${-Math.min(up, LOCK_PX)}px) scale(1.25)`;
+    if (up >= LOCK_PX) lockGesture(g);
+    else if (side >= CANCEL_PX) cancelGesture(g);
   });
 
   function endGesture(e, interrupted) {
@@ -303,23 +328,16 @@
     if (!g || e.pointerId !== g.id) return;
     clearTimeout(g.timer);
     g.released = true;
-    resetButtonVisual();
     if (!g.held) {
       gesture = null;
       if (!interrupted) showTip();
       return;
     }
-    if (g.locked) {
-      gesture = null;
-      return;
-    }
-    if (!rec) {
-      sendBtn.classList.remove('rec-hold'); // still opening the mic: beginHold() cleans up
-      return;
-    }
-    if (interrupted) lockRecording(); // the system took the touch away: keep the audio, let the user decide
-    else stopRecording(false);
+    if (interrupted && rec) return lockGesture(g); // the system took the touch away: keep the audio
     gesture = null;
+    resetButtonVisual();
+    if (rec) stopRecording(false);
+    else setMode(null); // still opening the microphone: beginHold() cleans up
   }
   sendBtn.addEventListener('pointerup', (e) => endGesture(e, false));
   sendBtn.addEventListener('pointercancel', (e) => endGesture(e, true));
@@ -335,14 +353,14 @@
     { passive: false }
   );
 
-  // clicks on the mic never submit the form (keyboard users: Enter/Space starts a hands-free recording)
+  // a mouse click (or Enter/Space) records hands-free; the mic never submits the form
   sendBtn.addEventListener(
     'click',
-    (e) => {
+    async (e) => {
       if (!sendBtn.classList.contains('mic-mode')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (e.detail === 0 && !rec) startRecording('locked');
+      if ((e.detail === 0 || pointerKind === 'mouse') && !rec && (await startRecording('locked'))) $('rec-send').focus();
     },
     true
   );
@@ -380,7 +398,11 @@
   $('rec-cancel').addEventListener('click', () => stopRecording(true));
   $('rec-send').addEventListener('click', () => stopRecording(false));
   ['partner_left', 'chat_ended', 'reported', 'matched', 'searching', 'socket_closed'].forEach((t) => S.on(t, () => stopRecording(true)));
-  S.stopRecording = () => stopRecording(true);
+  ['partner_left', 'chat_ended', 'reported', 'matched', 'searching', 'socket_closed'].forEach((t) =>
+    S.on(t, () => {
+      if (gesture) cancelGesture(gesture);
+    })
+  );
 
   // Voice bubble player (custom look: play button, waveform, speed, time)
   let playing = null;

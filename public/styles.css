@@ -2314,17 +2314,6 @@ html, body { height: 100%; overscroll-behavior: none; }
 .st-stranger .friend-status { color: #f97316; }
 .friend-chat.is-off { opacity: 0.45; }
 
-/* ---- voice call ---- */
-.call-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--accent-soft); }
-.call-bar.hidden { display: none; }
-.call-info { flex: 1; min-width: 120px; display: flex; flex-direction: column; line-height: 1.4; }
-.call-info strong { font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.call-info span { font-size: 0.78rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.call-action { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--bg-card); color: var(--text); font-family: inherit; font-size: 0.82rem; font-weight: 800; cursor: pointer; }
-.call-action.accept { background: var(--accent); border-color: var(--accent); color: #fff; }
-.call-action.end { background: var(--danger); border-color: var(--danger); color: #fff; }
-.call-action[aria-pressed="true"] { background: var(--danger-soft); border-color: var(--danger); }
-.control-btn.in-call { border-color: var(--accent); background: var(--accent-soft); }
 
 /* ---- leave button (clearly "leave + new stranger") ---- */
 .next-btn { flex-direction: column; gap: 1px; line-height: 1.2; background: var(--danger); border-color: var(--danger); color: #fff; }
@@ -2399,9 +2388,15 @@ html, body { height: 100%; overscroll-behavior: none; }
 .draw-opts { gap: 5px; }
 .draw-opts .cmp-opt { padding: 7px 4px; font-size: 0.82rem; }
 
-/* six header buttons must stay on one line on narrow phones */
-@media (max-width: 400px) {
-  .chat-controls { gap: 4px; }
-  .control-btn { padding-inline: 0; font-size: 0.62rem; }
-  .control-btn .btn-label { white-space: nowrap; }
-}
+/* ---- slide up to lock (like WhatsApp) ---- */
+.rec-lock { --p: 0; width: 46px; height: calc(118px - var(--p) * 56px); justify-content: flex-start; gap: 6px; padding-top: 12px; box-sizing: border-box; bottom: calc(100% + 62px); }
+.rec-lock span { font-size: 1.25rem; line-height: 1; }
+.rec-lock i { font-size: 1.1rem; font-weight: 900; opacity: calc(1 - var(--p)); }
+.rec-lock i + i { margin-top: -10px; animation-delay: 0.15s; }
+.rec-lock.ready { background: var(--accent); border-color: var(--accent); transform: scale(1.12); }
+.send-btn.rec-hold { transition: box-shadow 0.2s; }
+
+/* locked recording: time + wave on top, big buttons underneath */
+.rec-bar.locked { flex-wrap: wrap; justify-content: space-between; row-gap: 10px; }
+.rec-bar.locked .rec-info { order: -1; flex: 1 1 100%; }
+.rec-bar.locked .rec-cancel, .rec-bar.locked .rec-pause, .rec-bar.locked #rec-send { width: 50px; height: 50px; border-radius: 50%; }

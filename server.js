@@ -84,7 +84,7 @@ const GSC_META = GSC_TOKEN ? `<meta name="google-site-verification" content="${G
 
 function buildPage(file) {
   let html = fs.readFileSync(path.join(PUBLIC_DIR, file), 'utf8');
-  for (const f of ['styles.css', 'app.js', 'games.js', 'extras.js', 'calls.js', ...ICON_FILES, 'site.webmanifest']) {
+  for (const f of ['styles.css', 'app.js', 'games.js', 'extras.js', ...ICON_FILES, 'site.webmanifest']) {
     html = html.split(`"/${f}"`).join(`"/${f}?v=${assetVersion(f)}"`);
   }
   return html.split('__SITE_URL__').join(SITE_URL).split('__GSC_META__').join(GSC_META);
@@ -348,7 +348,6 @@ function endPartnership(ws, reason = 'ended') {
   const partnerState = clients.get(partnerWs);
 
   clearGame(state.pair);
-  clearCall(state.pair);
   state.partner = null;
   state.pair = null;
   if (partnerState) {
@@ -425,7 +424,7 @@ function pairUp(wsA, wsB, { common = [], icebreaker = '', friend = false } = {})
   b.directInvite = null;
   a.partner = wsB;
   b.partner = wsA;
-  const pair = { players: [wsA, wsB], game: null, friendReq: null, call: null };
+  const pair = { players: [wsA, wsB], game: null, friendReq: null };
   a.pair = pair;
   b.pair = pair;
 
@@ -565,45 +564,6 @@ function cancelInvite(state) {
 function applyProfile(state, raw) {
   if (!raw || typeof raw !== 'object') return;
   Object.assign(state, sanitizeProfile(raw));
-}
-
-/* ---------------- voice calls (signalling only, the audio goes peer to peer) ---------------- */
-
-const CALL_RING_MS = 30000;
-
-/** STUN is enough on many networks; set TURN_URL/TURN_USER/TURN_PASS to make calls work everywhere and hide IPs. */
-function iceConfig() {
-  const { TURN_URL, TURN_USER, TURN_PASS } = process.env;
-  if (TURN_URL && TURN_USER && TURN_PASS) {
-    return {
-      iceServers: [{ urls: TURN_URL.split(',').map((u) => u.trim()).filter(Boolean), username: TURN_USER, credential: TURN_PASS }],
-      iceTransportPolicy: 'relay'
-    };
-  }
-  return { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] };
-}
-
-function clearCall(pair) {
-  if (!pair || !pair.call) return;
-  clearTimeout(pair.call.timer);
-  pair.call = null;
-}
-
-function sanitizeSignal(data) {
-  const { sdp, candidate } = data;
-  if (sdp && (sdp.type === 'offer' || sdp.type === 'answer') && typeof sdp.sdp === 'string' && sdp.sdp.length <= 20000) {
-    return { sdp: { type: sdp.type, sdp: sdp.sdp } };
-  }
-  if (candidate && typeof candidate.candidate === 'string' && candidate.candidate.length <= 1000) {
-    return {
-      candidate: {
-        candidate: candidate.candidate,
-        sdpMid: typeof candidate.sdpMid === 'string' ? candidate.sdpMid.slice(0, 16) : null,
-        sdpMLineIndex: Number.isInteger(candidate.sdpMLineIndex) ? candidate.sdpMLineIndex : null
-      }
-    };
-  }
-  return null;
 }
 
 function acceptFriend(pair) {
@@ -996,54 +956,6 @@ wss.on('connection', (ws, req) => {
         }
         applyProfile(state, data.profile);
         pairUp(inviterWs, ws, { friend: true });
-        break;
-      }
-
-      /* ---- voice calls: invite -> accept -> WebRTC signalling ---- */
-      case 'call_invite': {
-        const pair = state.pair;
-        if (!pair || !state.partner || state.partner.readyState !== WebSocket.OPEN) return;
-        if (pair.call) return; // already ringing (both pressed together)
-        if (!allow(state, 'call', 6, 60000)) {
-          sendJson(ws, { type: 'call_ended', reason: 'unavailable' });
-          return;
-        }
-        const call = { from: ws, active: false, timer: null };
-        call.timer = setTimeout(() => {
-          if (pair.call !== call || call.active) return;
-          pair.call = null;
-          sendBoth(pair, { type: 'call_ended', reason: 'timeout' });
-        }, CALL_RING_MS);
-        pair.call = call;
-        sendJson(ws, { type: 'call_ringing', config: iceConfig() });
-        sendJson(state.partner, { type: 'call_incoming', config: iceConfig() });
-        break;
-      }
-
-      case 'call_accept': {
-        const call = state.pair && state.pair.call;
-        if (!call || call.active || call.from === ws) return;
-        clearTimeout(call.timer);
-        call.active = true;
-        sendJson(call.from, { type: 'call_accepted' });
-        break;
-      }
-
-      case 'call_end': {
-        const pair = state.pair;
-        const call = pair && pair.call;
-        if (!call) return;
-        const reason = data.reason === 'failed' ? 'failed' : call.active ? 'ended' : call.from === ws ? 'cancelled' : 'rejected';
-        clearCall(pair);
-        sendJson(state.partner, { type: 'call_ended', reason });
-        break;
-      }
-
-      case 'call_signal': {
-        const call = state.pair && state.pair.call;
-        if (!call || !call.active || !allow(state, 'csig', 60, 10000)) return;
-        const signal = sanitizeSignal(data);
-        if (signal) sendJson(state.partner, { type: 'call_signal', ...signal });
         break;
       }
 
