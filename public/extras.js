@@ -110,6 +110,29 @@
     }
   }
 
+  // Some phones refuse the first request (mic still busy, or the audio options aren't supported): try again simply.
+  async function openMicStream() {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch (err) {
+      if (err && (err.name === 'NotAllowedError' || err.name === 'NotFoundError')) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+  }
+
+  function micErrorText(err) {
+    const name = (err && err.name) || 'Error';
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return 'المايك ممنوع 🎤 دوس على علامة القفل جنب عنوان الموقع واسمح بالميكروفون، واتأكد إن المتصفح نفسه مسموحله بالمايك من إعدادات الجهاز.';
+    }
+    if (name === 'NotFoundError') return 'مفيش ميكروفون متوصل بالجهاز 🎤 وصّل مايك أو سماعة بمايك وجرّب تاني.';
+    if (name === 'NotReadableError' || name === 'AbortError') {
+      return `المايك مشغول أو الجهاز قافله (${name}). اقفل أي برنامج بيستخدمه (مكالمة، زووم، ديسكورد) وجرّب تاني.`;
+    }
+    return `مقدرتش أشغل الميكروفون (${name}).`;
+  }
+
   async function startRecording(mode) {
     if (rec || starting || !S.isChat()) return false;
     if (!navigator.mediaDevices || !window.MediaRecorder) {
@@ -119,10 +142,10 @@
     starting = true;
     let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      stream = await openMicStream();
     } catch (err) {
       starting = false;
-      S.system(err && err.name === 'NotAllowedError' ? 'اسمح باستخدام الميكروفون من إعدادات المتصفح عشان تبعت رسالة صوتية 🎤' : 'مقدرتش أشغل الميكروفون.');
+      S.system(micErrorText(err));
       return false;
     }
     if (!S.isChat()) {
@@ -131,7 +154,16 @@
       return false;
     }
     const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
-    const recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 });
+    let recorder;
+    try {
+      recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 });
+      recorder.start();
+    } catch (err) {
+      stream.getTracks().forEach((t) => t.stop());
+      starting = false;
+      S.system(micErrorText(err));
+      return false;
+    }
     const state = {
       stream,
       recorder,
@@ -154,7 +186,6 @@
       if (e.data && e.data.size) state.chunks.push(e.data);
     };
     recorder.onstop = () => finishRecording(state);
-    recorder.start();
     S.setRecording(true); // the other person sees "بيسجل رسالة صوتية"
     setMode(state.mode);
     recTime.textContent = '0:00';
