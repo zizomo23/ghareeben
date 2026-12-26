@@ -27,7 +27,7 @@
   const pauseBtn = $('rec-pause');
   const waveEl = $('rec-wave');
   const MAX_REC_SEC = 90;
-  const TAP_MS = 350;
+  const HOLD_MS = 280; // the mic only starts after a long press (like WhatsApp)
 
   // live waveform bars
   for (let i = 0; i < 30; i++) waveEl.append(document.createElement('i'));
@@ -38,6 +38,9 @@
     sendBtn.classList.toggle('mic-mode', !input.value.trim());
   }
   input.addEventListener('input', updateMode);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') setTimeout(updateMode, 0); // Enter sends without a submit event
+  });
   form.addEventListener('submit', () => setTimeout(updateMode, 0));
   updateMode();
 
@@ -104,6 +107,10 @@
 
   async function startRecording(mode) {
     if (rec || starting || !S.isChat()) return false;
+    if (S.inCall && S.inCall()) {
+      S.system('مينفعش تسجّل رسالة صوتية وانت في مكالمة.');
+      return false;
+    }
     if (!navigator.mediaDevices || !window.MediaRecorder) {
       S.system('التسجيل الصوتي مش مدعوم في المتصفح ده، أو محتاج اتصال آمن (HTTPS).');
       return false;
@@ -129,7 +136,7 @@
       elapsed: 0,
       segStart: Date.now(),
       finalMs: 0,
-      mode,
+      mode: gesture && gesture.locked ? 'locked' : mode,
       mime: recorder.mimeType || mime || 'audio/webm',
       timer: null,
       raf: 0,
@@ -143,7 +150,7 @@
     recorder.onstop = () => finishRecording(state);
     recorder.start();
     S.setRecording(true); // the other person sees "بيسجل رسالة صوتية"
-    setMode(mode);
+    setMode(state.mode);
     recTime.textContent = '0:00';
     startMeter(state);
     state.timer = setInterval(() => {
@@ -155,8 +162,7 @@
   }
 
   function lockRecording() {
-    if (!rec || rec.stopping || rec.mode === 'locked') return;
-    rec.mode = 'locked';
+    if (!gesture && (!rec || rec.stopping)) return;
     if (gesture) {
       gesture.locked = true;
       try {
@@ -165,7 +171,11 @@
         /* ignore */
       }
     }
-    setMode('locked');
+    if (navigator.vibrate) navigator.vibrate(15);
+    if (rec) {
+      rec.mode = 'locked';
+      setMode('locked');
+    }
   }
 
   function stopRecording(cancel) {
@@ -208,20 +218,51 @@
     reader.readAsDataURL(new Blob(state.chunks, { type: state.mime }));
   }
 
-  // WhatsApp-style gestures: hold = record, release = send, slide to the side = cancel,
-  // slide up = lock (hands-free), quick tap = start hands-free recording.
-  sendBtn.addEventListener('pointerdown', async (e) => {
+  // WhatsApp-style gestures: long press = record, release = send, slide to the side = cancel,
+  // slide up = lock (hands-free). A quick tap only shows a hint.
+  const tipEl = el('div', 'rec-tip hidden', 'اضغط مطولاً على المايك للتسجيل');
+  $('composer-row').append(tipEl);
+  let tipTimer = null;
+  function showTip(text) {
+    tipEl.textContent = text || 'اضغط مطولاً على المايك للتسجيل';
+    tipEl.classList.remove('hidden');
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => tipEl.classList.add('hidden'), 1800);
+  }
+
+  async function beginHold(g) {
+    if (gesture !== g) return;
+    g.held = true;
+    tipEl.classList.add('hidden');
+    if (navigator.vibrate) navigator.vibrate(30);
+    sendBtn.classList.add('rec-hold');
+    const ok = await startRecording('hold');
+    if (!ok) {
+      sendBtn.classList.remove('rec-hold');
+      if (gesture === g) gesture = null;
+      return;
+    }
+    // finger lifted while the mic was still opening (usually the permission prompt): don't record on its own
+    if (g.released && !g.locked) {
+      stopRecording(true);
+      showTip('المايك جاهز، اضغط مطولاً وسجّل');
+    }
+  }
+
+  sendBtn.addEventListener('pointerdown', (e) => {
     if (!sendBtn.classList.contains('mic-mode') || rec || starting || !S.isChat()) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
+    if (gesture) clearTimeout(gesture.timer);
     const r = sendBtn.getBoundingClientRect();
     const g = {
       id: e.pointerId,
       x0: e.clientX,
       y0: e.clientY,
-      t0: Date.now(),
+      held: false,
       released: false,
       locked: false,
+      timer: null,
       cancelDir: r.left + r.width / 2 < window.innerWidth / 2 ? 1 : -1
     };
     gesture = g;
@@ -231,47 +272,68 @@
       /* ignore */
     }
     hintEl.textContent = g.cancelDir > 0 ? 'اسحب للإلغاء →' : '← اسحب للإلغاء';
-    const ok = await startRecording('hold');
-    if (!ok) {
-      if (gesture === g) gesture = null;
-      return;
-    }
-    if (g.released && gesture === g) lockRecording(); // finger lifted while the mic was starting
+    g.timer = setTimeout(() => beginHold(g), HOLD_MS);
   });
 
   sendBtn.addEventListener('pointermove', (e) => {
     const g = gesture;
-    if (!g || e.pointerId !== g.id || !rec || g.locked || rec.mode !== 'hold') return;
+    if (!g || e.pointerId !== g.id || !g.held || g.locked || g.released) return;
     const dx = (e.clientX - g.x0) * g.cancelDir;
     const dy = g.y0 - e.clientY;
     hintEl.style.opacity = String(Math.max(0, 1 - dx / 90));
     lockEl.style.transform = `translateY(${-Math.min(Math.max(dy, 0), 70)}px)`;
     lockEl.classList.toggle('ready', dy > 45);
     sendBtn.style.transform = `translate(${(e.clientX - g.x0) * 0.6}px, ${Math.min(0, -Math.max(dy, 0) * 0.6)}px) scale(1.3)`;
-    if (dy > 70) lockRecording();
-    else if (dx > 80) stopRecording(true);
+    if (dy > 70) {
+      resetButtonVisual();
+      lockRecording();
+    } else if (dx > 80 && dx > dy) {
+      if (rec) stopRecording(true);
+      else {
+        gesture = null;
+        g.released = true;
+        sendBtn.classList.remove('rec-hold');
+        resetButtonVisual();
+      }
+    }
   });
 
-  function endGesture(e, cancelled) {
+  function endGesture(e, interrupted) {
     const g = gesture;
     if (!g || e.pointerId !== g.id) return;
+    clearTimeout(g.timer);
     g.released = true;
-    if (!rec) return; // recorder still starting: handled in pointerdown
     resetButtonVisual();
+    if (!g.held) {
+      gesture = null;
+      if (!interrupted) showTip();
+      return;
+    }
     if (g.locked) {
       gesture = null;
       return;
     }
-    gesture = null;
-    if (cancelled) stopRecording(true);
-    else if (Date.now() - g.t0 < TAP_MS) lockRecording();
+    if (!rec) {
+      sendBtn.classList.remove('rec-hold'); // still opening the mic: beginHold() cleans up
+      return;
+    }
+    if (interrupted) lockRecording(); // the system took the touch away: keep the audio, let the user decide
     else stopRecording(false);
+    gesture = null;
   }
   sendBtn.addEventListener('pointerup', (e) => endGesture(e, false));
   sendBtn.addEventListener('pointercancel', (e) => endGesture(e, true));
   sendBtn.addEventListener('contextmenu', (e) => {
     if (sendBtn.classList.contains('mic-mode')) e.preventDefault();
   });
+  // stops the phone's own long-press (text selection / menu) and keeps the keyboard as it is
+  sendBtn.addEventListener(
+    'touchstart',
+    (e) => {
+      if (sendBtn.classList.contains('mic-mode')) e.preventDefault();
+    },
+    { passive: false }
+  );
 
   // clicks on the mic never submit the form (keyboard users: Enter/Space starts a hands-free recording)
   sendBtn.addEventListener(
@@ -317,7 +379,8 @@
   });
   $('rec-cancel').addEventListener('click', () => stopRecording(true));
   $('rec-send').addEventListener('click', () => stopRecording(false));
-  ['partner_left', 'chat_ended', 'reported', 'matched'].forEach((t) => S.on(t, () => stopRecording(true)));
+  ['partner_left', 'chat_ended', 'reported', 'matched', 'searching', 'socket_closed'].forEach((t) => S.on(t, () => stopRecording(true)));
+  S.stopRecording = () => stopRecording(true);
 
   // Voice bubble player (custom look: play button, waveform, speed, time)
   let playing = null;
@@ -554,8 +617,38 @@
     badge.classList.toggle('hidden', free === 0);
   }
 
-  function statusOf(id) {
-    return presence[id] === 'free' ? ['متاح 🟢', 'free'] : presence[id] === 'busy' ? ['في محادثة 🟠', 'busy'] : ['غير متصل', 'off'];
+  // key -> [label, can be invited, sort order]
+  const STATUS = {
+    me: ['معاك في المحادثة دلوقتي', false, 0],
+    free: ['نشط الآن', true, 1],
+    searching: ['بيدوّر على غريب', true, 2],
+    away: ['متصل بس مش فاتح الشات', true, 3],
+    stranger: ['في محادثة مع غريب تاني', false, 4],
+    off: ['غير متصل', false, 5]
+  };
+  const statusKey = (id) => (STATUS[presence[id]] ? presence[id] : 'off');
+
+  function lastSeen(ts) {
+    if (!ts) return 'غير متصل';
+    const min = Math.floor((Date.now() - ts) / 60000);
+    if (min < 1) return 'كان متصل من لحظات';
+    if (min < 60) return `آخر ظهور من ${min} دقيقة`;
+    if (min < 24 * 60) return `آخر ظهور من ${Math.floor(min / 60)} ساعة`;
+    return `آخر ظهور من ${Math.floor(min / 1440)} يوم`;
+  }
+
+  function info_(text) {
+    S.banner({ id: 'fchat-info', tone: 'info', ttl: 4000, text });
+  }
+
+  function invite(f) {
+    const name = f.alias || 'صديقك';
+    const key = statusKey(f.id);
+    if (S.isChat()) return info_(key === 'me' ? `${name} معاك في المحادثة أصلاً 🙂` : 'أنهِ المحادثة الحالية الأول وبعدين ابعت الدعوة.');
+    if (key === 'off') return info_(`${name} مش متصل دلوقتي.`);
+    if (key === 'stranger') return info_(`${name} في محادثة مع غريب تاني، جرّب بعد شوية.`);
+    modal.classList.add('hidden');
+    S.send({ type: 'friend_chat', id: f.id, profile: S.profile() });
   }
 
   function renderFriends() {
@@ -564,24 +657,25 @@
       listEl.append(el('p', 'friends-empty', 'لسه معندكش أصدقاء. وانت بتدردش مع حد، دوس ➕ صديق جنب اسمه وابعتله طلب.'));
       return;
     }
-    const order = { free: 0, busy: 1, off: 2 };
     [...friends]
-      .sort((a, b) => order[statusOf(a.id)[1]] - order[statusOf(b.id)[1]])
+      .sort((a, b) => STATUS[statusKey(a.id)][2] - STATUS[statusKey(b.id)][2])
       .forEach((f) => {
-        const [label, kind] = statusOf(f.id);
-        const row = el('div', `friend-row ${kind}`);
-        row.append(el('span', 'friend-avatar', (f.alias || '؟').trim().charAt(0) || '؟'));
+        const key = statusKey(f.id);
+        const [label, canInvite] = STATUS[key];
+        const row = el('div', `friend-row st-${key}`);
+        const avatar = el('span', 'friend-avatar', (f.alias || '؟').trim().charAt(0) || '؟');
+        avatar.append(el('i', 'friend-dot'));
         const info = el('div', 'friend-info');
-        info.append(el('strong', '', f.alias || 'صديق'), el('span', 'friend-status', f.country ? `${label} • ${f.country}` : label));
+        const text = key === 'off' ? lastSeen(f.seen) : label;
+        info.append(el('strong', '', f.alias || 'صديق'), el('span', 'friend-status', text));
+        if (f.country) info.append(el('span', 'friend-country', f.country));
         const chat = el('button', 'g-btn primary friend-chat', '💬 دردشة');
         chat.type = 'button';
-        chat.disabled = kind !== 'free' || S.isChat();
-        chat.title = S.isChat() ? 'أنهِ المحادثة الحالية الأول' : '';
-        chat.addEventListener('click', () => {
-          modal.classList.add('hidden');
-          S.send({ type: 'friend_chat', id: f.id });
-          S.banner({ id: 'fchat-wait', tone: 'wait', ttl: 20000, text: `⏳ بنبعت دعوة دردشة لـ ${f.alias || 'صديقك'}...` });
-        });
+        // stays tappable so the user is told why it can't be sent right now
+        const blocked = !canInvite || S.isChat();
+        chat.classList.toggle('is-off', blocked);
+        chat.setAttribute('aria-disabled', String(blocked));
+        chat.addEventListener('click', () => invite(f));
         const del = el('button', 'friend-del', '🗑');
         del.type = 'button';
         del.setAttribute('aria-label', 'حذف الصديق');
@@ -601,7 +695,7 @@
             del.textContent = '🗑';
           }, 2200);
         });
-        row.append(info, chat, del);
+        row.append(avatar, info, chat, del);
         listEl.append(row);
       });
   }
@@ -615,14 +709,39 @@
     if (e.target === modal) modal.classList.add('hidden');
   });
 
+  const sendVisibility = () => S.send({ type: 'visibility', hidden: document.hidden });
+  document.addEventListener('visibilitychange', sendVisibility);
+
   S.on('hello_ok', () => {
     syncFriends();
+    sendVisibility();
   });
 
-  S.on('friends_online', (d) => {
-    presence = d.map || {};
+  function refreshFriendsUI() {
     updateBadge();
     if (!modal.classList.contains('hidden')) renderFriends();
+  }
+
+  S.on('friends_online', (d) => {
+    const next = d.map || {};
+    let changed = false;
+    friends.forEach((f) => {
+      if (presence[f.id] && !next[f.id]) {
+        f.seen = Date.now(); // remember when this device last saw them
+        changed = true;
+      }
+    });
+    if (changed) saveFriends();
+    presence = next;
+    if (S.isChat() && friends.some((f) => presence[f.id] === 'me')) setChip('friend');
+    refreshFriendsUI();
+  });
+
+  S.on('socket_closed', () => {
+    presence = {};
+    setChip('hidden');
+    closeInviteBanners();
+    refreshFriendsUI();
   });
 
   // the "add friend" chip inside a chat
@@ -637,7 +756,16 @@
     if (!chip.disabled) S.send({ type: 'friend_request' });
   });
 
-  S.on('matched', (d) => setChip(d.friend ? 'friend' : 'add'));
+  S.on('matched', (d) => {
+    setChip(d.friend ? 'friend' : 'add');
+    // keep the saved name/country up to date
+    const f = d.friend && friends.find((x) => x.id === d.partnerId);
+    if (f && d.partnerAlias && d.partnerAlias !== 'مجهول') {
+      f.alias = d.partnerAlias;
+      f.country = d.partnerCountry || f.country;
+      saveFriends();
+    }
+  });
   ['partner_left', 'chat_ended', 'reported'].forEach((t) =>
     S.on(t, () => {
       setChip('hidden');
@@ -681,12 +809,29 @@
   });
 
   // chat invitation from a friend
+  const INVITE_SEC = 30;
+  let waitTimer = null;
+  let incomingId = '';
+
+  function stopWaiting() {
+    clearInterval(waitTimer);
+    waitTimer = null;
+    S.closeBanner('fchat-wait');
+  }
+
+  function closeInviteBanners() {
+    stopWaiting();
+    S.closeBanner('fchat-in');
+  }
+
   S.on('friend_chat_invite', (d) => {
-    const name = d.name || 'صديقك';
+    const saved = friends.find((f) => f.id === d.id);
+    const name = (d.name && d.name !== 'مجهول' ? d.name : saved && saved.alias) || 'صديقك';
+    incomingId = d.id;
     S.banner({
       id: 'fchat-in',
       tone: 'invite',
-      ttl: 60000,
+      ttl: INVITE_SEC * 1000,
       text: `💬 ${name} (صديقك) عايز يدردش معاك دلوقتي`,
       actions: [
         {
@@ -694,7 +839,7 @@
           kind: 'primary',
           onClick: () => {
             if (S.isChat()) S.send({ type: 'disconnect_chat' });
-            S.send({ type: 'friend_chat_respond', id: d.id, accept: true });
+            S.send({ type: 'friend_chat_respond', id: d.id, accept: true, profile: S.profile() });
           }
         },
         { label: 'رفض', onClick: () => S.send({ type: 'friend_chat_respond', id: d.id, accept: false }) }
@@ -704,19 +849,57 @@
     S.tone(900, 0.12);
   });
 
-  S.on('friend_chat_sent', () => {});
+  S.on('friend_chat_closed', (d) => {
+    if (d.id === incomingId) S.closeBanner('fchat-in');
+  });
+
+  S.on('friend_chat_sent', (d) => {
+    stopWaiting();
+    const f = friends.find((x) => x.id === d.id);
+    const name = (f && f.alias) || 'صديقك';
+    let left = INVITE_SEC;
+    const banner = S.banner({
+      id: 'fchat-wait',
+      tone: 'wait',
+      text: `⏳ مستنيين رد ${name}... ${left}`,
+      actions: [
+        {
+          label: 'إلغاء',
+          onClick: () => {
+            stopWaiting();
+            S.send({ type: 'friend_chat_cancel' });
+          }
+        }
+      ]
+    });
+    const label = banner.el.querySelector('.banner-text');
+    waitTimer = setInterval(() => {
+      left -= 1;
+      label.textContent = `⏳ مستنيين رد ${name}... ${left}`;
+      if (left > 0) return;
+      stopWaiting();
+      S.send({ type: 'friend_chat_cancel' });
+      info_(`${name} مردّش. تقدر تبعتله دعوة تاني.`);
+    }, 1000);
+  });
+
   S.on('friend_chat_declined', (d) => {
-    S.closeBanner('fchat-wait');
-    S.banner({ tone: 'info', ttl: 4000, text: `${d.name || 'صديقك'} مش فاضي دلوقتي.` });
+    stopWaiting();
+    info_(`${d.name || 'صديقك'} مش فاضي دلوقتي.`);
   });
   S.on('friend_chat_unavailable', (d) => {
-    S.closeBanner('fchat-wait');
-    const why = d.reason === 'busy' ? 'صديقك بقى في محادثة تانية.' : d.reason === 'expired' ? 'الدعوة انتهت.' : 'صديقك مش متصل دلوقتي.';
-    S.banner({ tone: 'info', ttl: 4000, text: why });
+    stopWaiting();
+    const why = {
+      busy: 'صديقك بقى في محادثة تانية.',
+      expired: 'الدعوة انتهت.',
+      wait: 'بعتّ دعوات كتير ورا بعض، استنى دقيقة وجرّب تاني.',
+      self_busy: 'أنهِ المحادثة الحالية الأول.',
+      error: 'الاتصال لسه بيجهز، جرّب تاني بعد ثانية.'
+    }[d.reason];
+    info_(why || 'صديقك مش متصل دلوقتي.');
   });
   S.on('matched', () => {
-    S.closeBanner('fchat-wait');
-    S.closeBanner('fchat-in');
+    closeInviteBanners();
     modal.classList.add('hidden');
   });
 

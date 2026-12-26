@@ -373,6 +373,10 @@
             </div>
 
             <div class="chat-controls">
+              <button id="call-btn" type="button" class="control-btn" title="مكالمة صوتية">
+                <span>📞</span>
+                <span class="btn-label">مكالمة</span>
+              </button>
               <button id="games-toggle-btn" type="button" class="control-btn accent-btn" title="العب مع الغريب">
                 <span>🎮</span>
                 <span class="btn-label">ألعاب</span>
@@ -391,9 +395,17 @@
               </button>
               <button id="next-btn" type="button" class="next-btn" title="إنهاء والبحث عن غريب جديد (Esc)">
                 <span id="next-btn-text">التالي</span>
-                <small class="next-sub">خروج لغريب جديد</small>
               </button>
             </div>
+          </div>
+
+          <!-- Voice call bar -->
+          <div id="call-bar" class="call-bar hidden" role="status">
+            <div class="call-info"><strong id="call-title"></strong><span id="call-status"></span></div>
+            <button id="call-accept" type="button" class="call-action accept hidden">📞 رد</button>
+            <button id="call-mute" type="button" class="call-action hidden" aria-pressed="false">🎙️ كتم</button>
+            <button id="call-end" type="button" class="call-action end">إنهاء</button>
+            <audio id="call-audio" autoplay playsinline></audio>
           </div>
 
           <!-- Games: hub (pick a game) + stage (the live game) -->
@@ -577,5 +589,6 @@
   <script src="/app.js" defer></script>
   <script src="/games.js" defer></script>
   <script src="/extras.js" defer></script>
+  <script src="/calls.js" defer></script>
 </body>
 </html>

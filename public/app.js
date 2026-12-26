@@ -834,6 +834,7 @@
     });
 
     ws.addEventListener('close', () => {
+      Sodfa.emit('socket_closed');
       if (isChatActive) {
         endChatUI('انقطع الاتصال بالخادم.');
       } else if (currentView === 'searching' && !pendingMatchmaking) {
@@ -1373,7 +1374,7 @@
     }
     if (currentView === 'chat' && isChatActive) {
       pushGuard();
-      showBanner({ id: 'leave-hint', tone: 'info', ttl: 3500, text: 'عشان تغادر المحادثة استخدم زرار «التالي» 👇' });
+      showBanner({ id: 'leave-hint', tone: 'info', ttl: 3500, text: 'عشان تغادر المحادثة استخدم زرار «التالي» 👆' });
     }
   });
 
@@ -1533,7 +1534,7 @@
   brandHome.addEventListener('click', () => {
     if (currentView === 'chat' && isChatActive) {
       // leaving a live chat is only possible with the "Next" button
-      showBanner({ id: 'leave-hint', tone: 'info', ttl: 3500, text: 'عشان تغادر المحادثة استخدم زرار «التالي» 👇' });
+      showBanner({ id: 'leave-hint', tone: 'info', ttl: 3500, text: 'عشان تغادر المحادثة استخدم زرار «التالي» 👆' });
       return;
     }
     if (currentView === 'searching') sendWs({ type: 'cancel_search' });

@@ -84,7 +84,7 @@ const GSC_META = GSC_TOKEN ? `<meta name="google-site-verification" content="${G
 
 function buildPage(file) {
   let html = fs.readFileSync(path.join(PUBLIC_DIR, file), 'utf8');
-  for (const f of ['styles.css', 'app.js', 'games.js', 'extras.js', ...ICON_FILES, 'site.webmanifest']) {
+  for (const f of ['styles.css', 'app.js', 'games.js', 'extras.js', 'calls.js', ...ICON_FILES, 'site.webmanifest']) {
     html = html.split(`"/${f}"`).join(`"/${f}?v=${assetVersion(f)}"`);
   }
   return html.split('__SITE_URL__').join(SITE_URL).split('__GSC_META__').join(GSC_META);
@@ -348,6 +348,7 @@ function endPartnership(ws, reason = 'ended') {
   const partnerState = clients.get(partnerWs);
 
   clearGame(state.pair);
+  clearCall(state.pair);
   state.partner = null;
   state.pair = null;
   if (partnerState) {
@@ -424,7 +425,7 @@ function pairUp(wsA, wsB, { common = [], icebreaker = '', friend = false } = {})
   b.directInvite = null;
   a.partner = wsB;
   b.partner = wsA;
-  const pair = { players: [wsA, wsB], game: null, friendReq: null };
+  const pair = { players: [wsA, wsB], game: null, friendReq: null, call: null };
   a.pair = pair;
   b.pair = pair;
 
@@ -511,39 +512,97 @@ function setPublicId(ws, state, id) {
   byPublicId.get(id).add(ws);
 }
 
-/** An online socket for this friend id that also lists me as a friend (mutual), else null. */
-function findMutualFriend(state, friendId) {
-  const set = byPublicId.get(friendId);
-  if (!set) return null;
-  for (const w of set) {
-    const st = clients.get(w);
-    if (st && w.readyState === WebSocket.OPEN && st.friendIds.has(state.clientId)) return w;
-  }
-  return null;
+/** Every open socket of this public id (a friend may have several tabs, or a stale one after a network drop). */
+function socketsOf(id) {
+  return [...(byPublicId.get(id) || [])].filter((w) => w.readyState === WebSocket.OPEN && clients.has(w));
 }
 
-function refreshPresence(ws) {
+/** The friend's sockets, only when the friendship is mutual. */
+function mutualSockets(state, friendId) {
+  return socketsOf(friendId).filter((w) => clients.get(w).friendIds.has(state.clientId));
+}
+
+/** me = chatting with me, stranger = chatting with someone else, searching, free = active now, away = app in background */
+function friendStatus(state, friendId) {
+  const list = mutualSockets(state, friendId).map((w) => clients.get(w));
+  if (!list.length) return '';
+  if (list.some((st) => st.partner && clients.get(st.partner)?.clientId === state.clientId)) return 'me';
+  if (list.some((st) => st.partner)) return 'stranger';
+  if (list.some((st) => st.searching)) return 'searching';
+  return list.some((st) => !st.hidden) ? 'free' : 'away';
+}
+
+function sendPresence(ws) {
   const state = clients.get(ws);
   if (!state || !state.hello) return;
   const map = {};
   for (const id of state.friendIds) {
-    const w = findMutualFriend(state, id);
-    if (w) map[id] = clients.get(w).partner ? 'busy' : 'free';
+    const status = friendStatus(state, id);
+    if (status) map[id] = status;
   }
   sendJson(ws, { type: 'friends_online', map });
-  // let my mutual friends see my new status too
-  for (const id of state.friendIds) {
-    const w = findMutualFriend(state, id);
-    if (w && w !== ws) {
-      const st = clients.get(w);
-      const m = {};
-      for (const fid of st.friendIds) {
-        const fw = findMutualFriend(st, fid);
-        if (fw) m[fid] = clients.get(fw).partner ? 'busy' : 'free';
-      }
-      sendJson(w, { type: 'friends_online', map: m });
-    }
+}
+
+/** Send my own list, then let my friends see my new status too. */
+function refreshPresence(ws, extraIds = []) {
+  const state = clients.get(ws);
+  if (!state || !state.hello) return;
+  sendPresence(ws);
+  for (const id of new Set([...state.friendIds, ...extraIds])) {
+    for (const w of socketsOf(id)) if (w !== ws) sendPresence(w);
   }
+}
+
+/** Tell the invited friend's tabs that a chat invitation is no longer valid. */
+function cancelInvite(state) {
+  if (!state.directInvite) return;
+  for (const w of socketsOf(state.directInvite.toId)) sendJson(w, { type: 'friend_chat_closed', id: state.clientId });
+  state.directInvite = null;
+}
+
+/** Name/avatar for friend chats: the person may not have searched for anyone since opening the site. */
+function applyProfile(state, raw) {
+  if (!raw || typeof raw !== 'object') return;
+  Object.assign(state, sanitizeProfile(raw));
+}
+
+/* ---------------- voice calls (signalling only, the audio goes peer to peer) ---------------- */
+
+const CALL_RING_MS = 30000;
+
+/** STUN is enough on many networks; set TURN_URL/TURN_USER/TURN_PASS to make calls work everywhere and hide IPs. */
+function iceConfig() {
+  const { TURN_URL, TURN_USER, TURN_PASS } = process.env;
+  if (TURN_URL && TURN_USER && TURN_PASS) {
+    return {
+      iceServers: [{ urls: TURN_URL.split(',').map((u) => u.trim()).filter(Boolean), username: TURN_USER, credential: TURN_PASS }],
+      iceTransportPolicy: 'relay'
+    };
+  }
+  return { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] };
+}
+
+function clearCall(pair) {
+  if (!pair || !pair.call) return;
+  clearTimeout(pair.call.timer);
+  pair.call = null;
+}
+
+function sanitizeSignal(data) {
+  const { sdp, candidate } = data;
+  if (sdp && (sdp.type === 'offer' || sdp.type === 'answer') && typeof sdp.sdp === 'string' && sdp.sdp.length <= 20000) {
+    return { sdp: { type: sdp.type, sdp: sdp.sdp } };
+  }
+  if (candidate && typeof candidate.candidate === 'string' && candidate.candidate.length <= 1000) {
+    return {
+      candidate: {
+        candidate: candidate.candidate,
+        sdpMid: typeof candidate.sdpMid === 'string' ? candidate.sdpMid.slice(0, 16) : null,
+        sdpMLineIndex: Number.isInteger(candidate.sdpMLineIndex) ? candidate.sdpMLineIndex : null
+      }
+    };
+  }
+  return null;
 }
 
 function acceptFriend(pair) {
@@ -574,6 +633,7 @@ wss.on('connection', (ws, req) => {
     hello: false,
     friendIds: new Set(),
     directInvite: null,
+    hidden: false,
     alias: 'مجهول',
     country: '',
     gender: '',
@@ -666,7 +726,7 @@ wss.on('connection', (ws, req) => {
         sendJson(ws, { type: 'searching', alias: state.alias });
         broadcastStats();
 
-        tryMatch(ws);
+        if (!tryMatch(ws)) refreshPresence(ws);
         break;
       }
 
@@ -675,6 +735,7 @@ wss.on('connection', (ws, req) => {
         removeFromQueue(ws);
         sendJson(ws, { type: 'search_cancelled' });
         broadcastStats();
+        refreshPresence(ws);
         break;
       }
 
@@ -824,9 +885,19 @@ wss.on('connection', (ws, req) => {
 
       /* ---- friends ---- */
       case 'friends_sync': {
-        if (!state.hello || !allow(state, 'fsync', 10, 60000)) return;
+        if (!state.hello || !allow(state, 'fsync', 30, 60000)) return;
         const ids = Array.isArray(data.ids) ? data.ids : [];
+        const before = state.friendIds;
         state.friendIds = new Set(ids.filter((x) => typeof x === 'string' && /^[a-f0-9]{32}$/.test(x)).slice(0, 200));
+        // removed friends must get an update too
+        refreshPresence(ws, [...before].filter((id) => !state.friendIds.has(id)));
+        break;
+      }
+
+      case 'visibility': {
+        if (!state.hello || !allow(state, 'vis', 30, 60000)) return;
+        if (state.hidden === Boolean(data.hidden)) return;
+        state.hidden = Boolean(data.hidden);
         refreshPresence(ws);
         break;
       }
@@ -870,31 +941,46 @@ wss.on('connection', (ws, req) => {
       }
 
       case 'friend_chat': {
-        if (!state.hello || state.partner || !allow(state, 'fchat', 8, 60000)) return;
-        const target = typeof data.id === 'string' ? findMutualFriend(state, data.id) : null;
-        if (!target) {
-          sendJson(ws, { type: 'friend_chat_unavailable', reason: 'offline' });
-          return;
+        const unavailable = (reason) => sendJson(ws, { type: 'friend_chat_unavailable', reason });
+        if (!state.hello || typeof data.id !== 'string') return unavailable('error');
+        if (state.partner) return unavailable('self_busy');
+        if (!allow(state, 'fchat', 8, 60000)) return unavailable('wait');
+        const targets = mutualSockets(state, data.id);
+        if (!targets.length) return unavailable('offline');
+        const idle = targets.filter((w) => !clients.get(w).partner);
+        if (!idle.length) return unavailable('busy');
+        applyProfile(state, data.profile);
+
+        // both invited each other: connect them right away
+        const mine = idle.find((w) => clients.get(w).directInvite?.toId === state.clientId);
+        if (mine) {
+          pairUp(mine, ws, { friend: true });
+          break;
         }
-        if (clients.get(target).partner) {
-          sendJson(ws, { type: 'friend_chat_unavailable', reason: 'busy' });
-          return;
-        }
-        state.directInvite = { to: target, at: Date.now() };
-        sendJson(target, { type: 'friend_chat_invite', id: state.clientId, name: state.alias });
-        sendJson(ws, { type: 'friend_chat_sent' });
+        cancelInvite(state);
+        state.directInvite = { toId: data.id, at: Date.now() };
+        for (const w of idle) sendJson(w, { type: 'friend_chat_invite', id: state.clientId, name: state.alias });
+        sendJson(ws, { type: 'friend_chat_sent', id: data.id });
+        break;
+      }
+
+      case 'friend_chat_cancel': {
+        cancelInvite(state);
         break;
       }
 
       case 'friend_chat_respond': {
         if (!state.hello || typeof data.id !== 'string') return;
-        const inviterWs = findMutualFriend(state, data.id);
+        // the invitation belongs to one specific tab of the inviter
+        const inviterWs = mutualSockets(state, data.id).find((w) => clients.get(w).directInvite?.toId === state.clientId);
         const inviter = inviterWs && clients.get(inviterWs);
-        if (!inviter || !inviter.directInvite || inviter.directInvite.to !== ws || Date.now() - inviter.directInvite.at > 60000) {
+        if (!inviter || Date.now() - inviter.directInvite.at > 60000) {
           sendJson(ws, { type: 'friend_chat_unavailable', reason: 'expired' });
           return;
         }
         inviter.directInvite = null;
+        // close the same invitation on my other tabs
+        for (const w of socketsOf(state.clientId)) if (w !== ws) sendJson(w, { type: 'friend_chat_closed', id: data.id });
         if (!data.accept) {
           sendJson(inviterWs, { type: 'friend_chat_declined', name: state.alias });
           return;
@@ -904,7 +990,56 @@ wss.on('connection', (ws, req) => {
           sendJson(inviterWs, { type: 'friend_chat_unavailable', reason: 'busy' });
           return;
         }
+        applyProfile(state, data.profile);
         pairUp(inviterWs, ws, { friend: true });
+        break;
+      }
+
+      /* ---- voice calls: invite -> accept -> WebRTC signalling ---- */
+      case 'call_invite': {
+        const pair = state.pair;
+        if (!pair || !state.partner || state.partner.readyState !== WebSocket.OPEN) return;
+        if (pair.call) return; // already ringing (both pressed together)
+        if (!allow(state, 'call', 6, 60000)) {
+          sendJson(ws, { type: 'call_ended', reason: 'unavailable' });
+          return;
+        }
+        const call = { from: ws, active: false, timer: null };
+        call.timer = setTimeout(() => {
+          if (pair.call !== call || call.active) return;
+          pair.call = null;
+          sendBoth(pair, { type: 'call_ended', reason: 'timeout' });
+        }, CALL_RING_MS);
+        pair.call = call;
+        sendJson(ws, { type: 'call_ringing', config: iceConfig() });
+        sendJson(state.partner, { type: 'call_incoming', config: iceConfig() });
+        break;
+      }
+
+      case 'call_accept': {
+        const call = state.pair && state.pair.call;
+        if (!call || call.active || call.from === ws) return;
+        clearTimeout(call.timer);
+        call.active = true;
+        sendJson(call.from, { type: 'call_accepted' });
+        break;
+      }
+
+      case 'call_end': {
+        const pair = state.pair;
+        const call = pair && pair.call;
+        if (!call) return;
+        const reason = data.reason === 'failed' ? 'failed' : call.active ? 'ended' : call.from === ws ? 'cancelled' : 'rejected';
+        clearCall(pair);
+        sendJson(state.partner, { type: 'call_ended', reason });
+        break;
+      }
+
+      case 'call_signal': {
+        const call = state.pair && state.pair.call;
+        if (!call || !call.active || !allow(state, 'csig', 60, 10000)) return;
+        const signal = sanitizeSignal(data);
+        if (signal) sendJson(state.partner, { type: 'call_signal', ...signal });
         break;
       }
 
@@ -923,7 +1058,7 @@ wss.on('connection', (ws, req) => {
         sendJson(ws, { type: 'searching', alias: state.alias });
         broadcastStats();
 
-        tryMatch(ws);
+        if (!tryMatch(ws)) refreshPresence(ws);
         break;
       }
 
@@ -958,11 +1093,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
-    const friendSockets = [];
-    for (const id of state.friendIds) {
-      const w = findMutualFriend(state, id);
-      if (w) friendSockets.push(w);
-    }
+    cancelInvite(state);
     endPartnership(ws, 'disconnected');
     removeFromQueue(ws);
     clients.delete(ws);
@@ -971,7 +1102,7 @@ wss.on('connection', (ws, req) => {
       pubSet.delete(ws);
       if (pubSet.size === 0) byPublicId.delete(state.clientId);
     }
-    friendSockets.forEach(refreshPresence);
+    for (const id of state.friendIds) socketsOf(id).forEach(sendPresence);
     const n = (ipCounts.get(state.ip) || 1) - 1;
     if (n <= 0) ipCounts.delete(state.ip);
     else ipCounts.set(state.ip, n);
