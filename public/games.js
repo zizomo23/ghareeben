@@ -15,6 +15,11 @@
     memory: { icon: '🧠', name: 'لعبة الذاكرة', desc: 'دوّر على الأزواج' },
     draw: { icon: '🎨', name: 'ارسم وخمّن', desc: 'واحد يرسم والتاني يخمّن' },
     tug: { icon: '🪢', name: 'شد الحبل', desc: 'دوس بأسرع ما عندك' },
+    arena: { icon: '🔫', name: 'مبارزة أكشن', desc: 'اجري ونط واضرب' },
+    ships: { icon: '🚢', name: 'حرب السفن', desc: 'غرّق أسطوله الأول' },
+    mines: { icon: '💣', name: 'صيد الألغام', desc: 'اللي يلاقي ألغام أكتر يكسب' },
+    mole: { icon: '🐹', name: 'اضرب الفار', desc: 'أسرع إيد تكسب' },
+    chain: { icon: '🌈', name: 'سلسلة الألوان', desc: 'احفظ وزوّد لون' },
     dots: { icon: '🟩', name: 'النقط والمربعات', desc: 'اقفل مربعات أكتر' },
     rps: { icon: '✊✋✌️', name: 'حجر ورقة مقص', desc: 'اختيار سري والنتيجة للاتنين' },
     trivia: { icon: '🏆', name: 'سباق المعلومات', desc: '10 أسئلة، الأسرع بياخد نقط أكتر' },
@@ -24,7 +29,7 @@
     compat: { icon: '💞', name: 'اختبار التوافق', desc: '8 أسئلة وتعرفوا نسبتكم' },
     tod: { icon: '🔥', name: 'صراحة وتحدي', desc: 'أسئلة وتحديات ممتعة' }
   };
-  const ORDER = ['draw', 'tug', 'xo', 'c4', 'dots', 'memory', 'number', 'reaction', 'rps', 'trivia', 'wyr', 'compat', 'tod'];
+  const ORDER = ['arena', 'ships', 'mines', 'mole', 'chain', 'draw', 'tug', 'xo', 'c4', 'dots', 'memory', 'number', 'reaction', 'rps', 'trivia', 'wyr', 'compat', 'tod'];
 
   /** idle | pending (I invited) | invited (I was invited) | active */
   const G = { phase: 'idle', type: null, view: null, minimized: false, prevTurn: null, draft: '', goShown: 0, goKey: '', ui: null };
@@ -609,6 +614,446 @@
   };
   R.draw.keep = true;
 
+  R.ships = (v, body) => {
+    const cellsGrid = (cls) => {
+      const grid = el('div', `sea ${cls}`);
+      grid.style.gridTemplateColumns = `repeat(${v.size}, 1fr)`;
+      return grid;
+    };
+    const mine = new Set(v.ships);
+    const incoming = new Set(v.incoming);
+    const own = cellsGrid('own');
+    for (let i = 0; i < v.size * v.size; i++) {
+      const hit = incoming.has(i);
+      own.append(el('span', `sea-c${mine.has(i) ? ' ship' : ''}${hit ? (mine.has(i) ? ' hit' : ' miss') : ''}`, hit ? (mine.has(i) ? '💥' : '•') : ''));
+    }
+    if (!v.over) body.append(timerBar(v.left, v.limit));
+
+    if (v.phase === 'place') {
+      own.classList.add('big');
+      body.append(el('div', 'g-hint', 'ده أسطولك.. لو مش عاجبك مكانه غيّره'), own);
+      if (!v.ready) {
+        const row = el('div', 'sea-actions');
+        row.append(
+          button('🔀 غيّر الأماكن', 'g-btn', () => act({ t: 'shuffle' })),
+          button('✅ جاهز', 'g-btn primary', () => act({ t: 'ready' }))
+        );
+        body.append(row);
+      }
+      return v.ready ? `مستنيين ${partner()}..` : v.foeReady ? `${partner()} جاهز!` : 'جهّز أسطولك';
+    }
+
+    const myTurn = !v.over && v.turn === v.you;
+    const fired = new Map(v.fired.map((f) => [f.i, f.hit]));
+    const sunk = new Set(v.sunk);
+    const reveal = new Set(v.reveal || []);
+    const target = cellsGrid('foe');
+    for (let i = 0; i < v.size * v.size; i++) {
+      const done = fired.has(i);
+      const b = el('button', 'sea-c');
+      b.type = 'button';
+      b.setAttribute('aria-label', 'اضرب');
+      if (done) {
+        b.classList.add(fired.get(i) ? (sunk.has(i) ? 'sunk' : 'hit') : 'miss');
+        b.textContent = fired.get(i) ? (sunk.has(i) ? '🔥' : '💥') : '•';
+      } else if (reveal.has(i)) b.classList.add('ship');
+      b.disabled = !myTurn || done;
+      b.addEventListener('click', () => act({ t: 'fire', i }));
+      target.append(b);
+    }
+    const boards = el('div', 'sea-boards');
+    const side = el('div', 'sea-side');
+    side.append(el('div', 'g-hint', 'أسطولك'), own, el('div', 'g-hint', `فاضله: ${v.left_ships.map((n) => '🟦'.repeat(n)).join(' ') || '—'}`));
+    boards.append(target, side);
+    body.append(boards);
+    if (v.over) body.append(againButton());
+    if (v.over) return resultLine(v, v.winner);
+    if (v.note) {
+      const who = v.note.s === v.you ? 'أنت' : partner();
+      if (v.note.sunk) return `🔥 ${who} غرّق سفينة!`;
+      if (v.note.hit) return `💥 ${who} أصاب وبيضرب تاني`;
+    }
+    return myTurn ? 'دورك.. اضرب في البحر' : `دور ${partner()}`;
+  };
+
+  R.mines = (v, body) => {
+    body.append(scoreBar(v));
+    if (!v.over) body.append(timerBar(v.left, v.limit));
+    const myTurn = !v.over && v.turn === v.you;
+    const hidden = new Set(v.hidden || []);
+    const grid = el('div', 'mine-grid');
+    v.cells.forEach((c, i) => {
+      const b = el('button', `mine-c${i === v.last ? ' last' : ''}`);
+      b.type = 'button';
+      b.setAttribute('aria-label', 'خانة');
+      if (c === 'me' || c === 'them') {
+        b.classList.add('flag', c);
+        b.textContent = '🚩';
+      } else if (c !== null) {
+        b.classList.add('open', `n${Math.min(c, 4)}`);
+        b.textContent = c ? String(c) : '';
+      } else if (hidden.has(i)) b.textContent = '💣';
+      b.disabled = !myTurn || c !== null;
+      b.addEventListener('click', () => act({ t: 'open', i }));
+      grid.append(b);
+    });
+    const need = Math.floor(v.total / 2) + 1;
+    body.append(grid, el('div', 'g-hint', `لقيت لغم؟ نقطة ودور كمان • أول واحد يوصل ${need} يكسب`));
+    if (v.over) body.append(againButton());
+    return v.over ? resultLine(v, v.winner) : myTurn ? 'دورك.. دوّر على لغم 🔎' : `دور ${partner()}`;
+  };
+
+  R.mole = (v, body) => {
+    const key = `mole-${v.match}-${v.phase}`;
+    if (!G.ui || G.ui.key !== key || !body.contains(G.ui.root)) {
+      body.innerHTML = '';
+      stopUi();
+      const ui = { key, root: el('div', 'tug'), score: el('div'), timer: null, done: new Set() };
+      G.ui = ui;
+      ui.root.append(ui.score);
+      if (v.phase !== 'over') ui.root.append(timerBar(v.left, v.phase === 'ready' ? 3000 : v.limit));
+      const grid = el('div', 'mole-grid');
+      const holes = Array.from({ length: 9 }, () => {
+        const b = el('button', 'mole-hole');
+        b.type = 'button';
+        b.setAttribute('aria-label', 'جحر');
+        grid.append(b);
+        return b;
+      });
+      ui.root.append(grid, el('div', 'g-hint', '🐹 = 1  •  🌟 = 3  •  💣 = ‎-3'));
+      if (v.phase === 'over') ui.root.append(againButton());
+      body.append(ui.root);
+
+      if (v.phase === 'go') {
+        // the moles run on this phone's own clock
+        const start = performance.now() - (v.limit - v.left);
+        let shown = -1;
+        const face = { mole: '🐹', gold: '🌟', bomb: '💣' };
+        const clear = () => holes.forEach((h) => {
+          if (!h.dataset.hit) h.textContent = '';
+          delete h.dataset.i;
+        });
+        holes.forEach((h) => {
+          h.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            const i = Number(h.dataset.i);
+            if (h.dataset.i === undefined || ui.done.has(i)) return;
+            ui.done.add(i);
+            const bomb = v.list[i].kind === 'bomb';
+            h.textContent = bomb ? '💥' : '✨';
+            h.dataset.hit = '1';
+            setTimeout(() => {
+              delete h.dataset.hit;
+              if (h.textContent === '✨' || h.textContent === '💥') h.textContent = '';
+            }, 220);
+            buzz(bomb ? [60, 40, 60] : 15);
+            S.tone(bomb ? 180 : 720, 0.07);
+            act({ t: 'hit', i });
+          });
+        });
+        ui.timer = setInterval(() => {
+          if (!ui.root.isConnected) return clearInterval(ui.timer);
+          const t = performance.now() - start;
+          const i = Math.floor(t / v.step);
+          const up = i < v.list.length && t - i * v.step < v.show;
+          if (up && shown !== i) {
+            shown = i;
+            clear();
+            const hole = holes[v.list[i].hole];
+            hole.dataset.i = String(i);
+            hole.textContent = face[v.list[i].kind];
+          } else if (!up) clear();
+        }, 50);
+      }
+    }
+    G.ui.score.replaceChildren(scoreBar(v));
+    if (v.over) return `${resultLine(v, v.winner)} (الماتشات ${v.wins[v.you]}-${v.wins[1 - v.you]})`;
+    return v.phase === 'ready' ? 'استعد... 3 ثواني' : 'اضرب! 🔨';
+  };
+  R.mole.keep = true;
+
+  R.chain = (v, body) => {
+    const key = `chain-${v.turnNo}-${v.over}`;
+    if (!G.ui || G.ui.key !== key || !body.contains(G.ui.root)) {
+      body.innerHTML = '';
+      stopUi();
+      const ui = { key, root: el('div', 'tug'), top: el('div', 'draw-top'), info: el('div', 'num-range'), pads: [], timer: null, watching: false, taps: v.taps };
+      G.ui = ui;
+      const grid = el('div', 'chain-grid');
+      for (let i = 0; i < 4; i++) {
+        const b = el('button', `chain-pad c${i}`);
+        b.type = 'button';
+        b.setAttribute('aria-label', ['أحمر', 'أزرق', 'أصفر', 'أخضر'][i]);
+        b.addEventListener('click', () => act({ t: 'tap', i }));
+        ui.pads.push(b);
+        grid.append(b);
+      }
+      ui.flash = (i) => {
+        ui.pads[i].classList.add('lit');
+        S.tone(300 + i * 130, 0.18);
+        setTimeout(() => ui.pads[i].classList.remove('lit'), 320);
+      };
+      ui.root.append(ui.top, grid, ui.info);
+      if (v.over) ui.root.append(againButton());
+      else ui.top.append(timerBar(v.left, v.limit));
+      body.append(ui.root);
+      // play the chain to the player who has to repeat it
+      if (!v.over && v.turn === v.you && v.length) {
+        ui.watching = true;
+        let n = 0;
+        ui.timer = setInterval(() => {
+          if (!ui.root.isConnected) return clearInterval(ui.timer);
+          if (n < v.chain.length) return ui.flash(v.chain[n++]);
+          clearInterval(ui.timer);
+          ui.watching = false;
+          ui.update(G.view);
+        }, 600);
+      }
+      ui.update = (now) => {
+        const myTurn = !now.over && now.turn === now.you;
+        ui.pads.forEach((p) => (p.disabled = !myTurn || ui.watching));
+        ui.info.textContent = now.over
+          ? `وصلتوا لسلسلة طولها ${now.length}`
+          : ui.watching
+            ? 'ركّز واحفظ 👀'
+            : !myTurn
+              ? `${partner()} بيلعب.. (${now.pos}/${now.length})`
+              : now.pos < now.length
+                ? `كرر السلسلة ${now.pos}/${now.length}`
+                : 'برافو! زوّد لون جديد ➕';
+      };
+    }
+    const ui = G.ui;
+    // show the other player's taps as they happen
+    if (v.taps !== ui.taps && v.lastTap >= 0) ui.flash(v.lastTap);
+    ui.taps = v.taps;
+    ui.update(v);
+    if (v.over) return resultLine(v, v.winner);
+    return `${v.turn === v.you ? 'دورك' : `دور ${partner()}`} • الانتصارات ${v.scores[v.you]}-${v.scores[1 - v.you]}`;
+  };
+  R.chain.keep = true;
+
+  /* ---- arena: a small side-view shooter ---- */
+  const WORLD = { w: 800, h: 450, floor: 410 };
+  const LEDGES = [
+    { x: 100, y: 300, w: 180 },
+    { x: 520, y: 300, w: 180 },
+    { x: 310, y: 200, w: 180 }
+  ];
+  const HELD_KEYS = {
+    ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+    ArrowUp: 'jump', KeyW: 'jump', Space: 'fire', KeyF: 'fire'
+  };
+  const typing = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+  function onArenaKey(e) {
+    const name = HELD_KEYS[e.code];
+    const ui = G.ui;
+    if (!name || G.type !== 'arena' || G.minimized || !ui || !ui.held || typing(e.target)) return;
+    e.preventDefault();
+    ui.held[name] = e.type === 'keydown';
+  }
+  document.addEventListener('keydown', onArenaKey);
+  document.addEventListener('keyup', onArenaKey);
+
+  function drawFighter(ctx, p, color, label, time) {
+    const { x, y, f } = p;
+    const step = p.walking ? Math.sin(time / 70) * 11 : 0;
+    ctx.globalAlpha = p.hurtUntil > time && Math.floor(time / 80) % 2 ? 0.25 : 1;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x, y - 24); // legs
+    ctx.lineTo(x - 9 + step, y - 3);
+    ctx.moveTo(x, y - 24);
+    ctx.lineTo(x + 9 - step, y - 3);
+    ctx.moveTo(x, y - 24); // body
+    ctx.lineTo(x, y - 46);
+    ctx.moveTo(x, y - 40); // arm
+    ctx.lineTo(x + 15 * f, y - 34);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y - 56, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(x + 3 * f - 2, y - 59, 4, 4); // eye
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(f > 0 ? x + 13 : x - 31, y - 38, 18, 7); // gun
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, x, y - 76);
+    ctx.globalAlpha = 1;
+  }
+
+  function startArena(ui, v, canvas) {
+    const ctx = canvas.getContext('2d');
+    const spawn = (s) => ({ x: s === 0 ? 90 : 710, y: WORLD.floor, vy: 0, f: s === 0 ? 1 : -1, walking: false, hurtUntil: 0 });
+    const me = spawn(v.you);
+    const foe = spawn(1 - v.you);
+    const target = { x: foe.x, y: foe.y };
+    const bullets = [];
+    let nextShot = 0;
+    let shotId = 0;
+    let lastSend = 0;
+    let sent = '';
+    let last = performance.now();
+    const name = partner().slice(0, 10);
+
+    const send = (shot) => {
+      const msg = { type: 'arena', x: Math.round(me.x), y: Math.round(me.y), f: me.f };
+      if (shot) msg.shot = shot;
+      S.send(msg);
+      sent = `${msg.x},${msg.y},${msg.f}`;
+    };
+
+    ui.remote = (d) => {
+      target.x = d.x;
+      target.y = d.y;
+      foe.f = d.f;
+      if (d.shot && G.view.phase === 'go') {
+        bullets.push({ x: d.shot.x, y: d.shot.y, d: d.shot.d, i: d.shot.i, mine: false });
+        S.tone(240, 0.05);
+      }
+    };
+
+    const frame = (time) => {
+      if (G.ui !== ui || !canvas.isConnected) return;
+      const dt = Math.min(0.05, (time - last) / 1000);
+      last = time;
+      const live = G.view.phase === 'go';
+
+      // me
+      const move = live ? (ui.held.right ? 1 : 0) - (ui.held.left ? 1 : 0) : 0;
+      if (move) me.f = move;
+      me.walking = Boolean(move);
+      me.x = Math.max(20, Math.min(WORLD.w - 20, me.x + move * 270 * dt));
+      const standing = (me.y >= WORLD.floor || LEDGES.some((l) => me.y === l.y && me.x > l.x - 8 && me.x < l.x + l.w + 8)) && me.vy >= 0;
+      if (live && ui.held.jump && standing) me.vy = -660;
+      else if (standing) me.vy = 0;
+      if (!standing || me.vy < 0) {
+        const before = me.y;
+        me.vy += 1600 * dt;
+        me.y += me.vy * dt;
+        const ledge = me.vy > 0 && LEDGES.find((l) => before <= l.y && me.y >= l.y && me.x > l.x - 8 && me.x < l.x + l.w + 8);
+        if (ledge) {
+          me.y = ledge.y;
+          me.vy = 0;
+        }
+        if (me.y > WORLD.floor) {
+          me.y = WORLD.floor;
+          me.vy = 0;
+        }
+      }
+      if (live && ui.held.fire && time >= nextShot) {
+        nextShot = time + 450;
+        const shot = { i: ++shotId, x: Math.round(me.x + 30 * me.f), y: Math.round(me.y - 34), d: me.f };
+        bullets.push({ x: shot.x, y: shot.y, d: shot.d, i: shot.i, mine: true });
+        send(shot);
+        S.tone(520, 0.05);
+      }
+      if (live && time - lastSend > 100) {
+        lastSend = time;
+        if (sent !== `${Math.round(me.x)},${Math.round(me.y)},${me.f}`) send();
+      }
+
+      // the other player, smoothed between updates
+      const k = Math.min(1, dt * 16);
+      foe.walking = Math.abs(target.x - foe.x) > 3;
+      foe.x += (target.x - foe.x) * k;
+      foe.y += (target.y - foe.y) * k;
+
+      // bullets
+      for (let n = bullets.length - 1; n >= 0; n--) {
+        const b = bullets[n];
+        const from = b.x;
+        b.x += b.d * 520 * dt;
+        const who = b.mine ? foe : me;
+        const hit = Math.min(from, b.x) <= who.x + 14 && Math.max(from, b.x) >= who.x - 14 && b.y >= who.y - 68 && b.y <= who.y;
+        if (hit) {
+          who.hurtUntil = time + 500;
+          if (!b.mine && live) {
+            act({ t: 'hurt', i: b.i });
+            buzz(80);
+          }
+        }
+        if (hit || b.x < -20 || b.x > WORLD.w + 20) bullets.splice(n, 1);
+      }
+
+      // draw
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, WORLD.w, WORLD.h);
+      ctx.fillStyle = '#1e293b';
+      [[60, 210], [200, 150], [590, 190], [700, 240]].forEach(([x, y]) => ctx.fillRect(x, y, 70, WORLD.floor - y));
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(0, WORLD.floor, WORLD.w, WORLD.h - WORLD.floor);
+      LEDGES.forEach((l) => ctx.fillRect(l.x, l.y, l.w, 14));
+      drawFighter(ctx, me, '#22c55e', 'أنت', time);
+      drawFighter(ctx, foe, '#f59e0b', name, time);
+      bullets.forEach((b) => {
+        ctx.fillStyle = b.mine ? '#bbf7d0' : '#fde68a';
+        ctx.beginPath();
+        ctx.ellipse(b.x, b.y, 10, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+
+  R.arena = (v, body) => {
+    const key = `arena-${v.match}-${v.phase}`;
+    if (!G.ui || G.ui.key !== key || !body.contains(G.ui.root)) {
+      const held = G.ui && G.ui.held; // keep a button that is still pressed when the countdown ends
+      body.innerHTML = '';
+      stopUi();
+      const ui = { key, root: el('div', 'arena'), hud: el('div', 'arena-hud'), timer: null, held: held || { left: false, right: false, jump: false, fire: false }, remote: null };
+      G.ui = ui;
+      ui.root.append(ui.hud);
+      if (v.phase !== 'over') {
+        ui.root.append(timerBar(v.left, v.phase === 'ready' ? 3000 : v.limit));
+        const canvas = el('canvas', 'arena-canvas');
+        canvas.width = WORLD.w;
+        canvas.height = WORLD.h;
+        const pad = el('div', 'arena-pad');
+        const key_ = (label, name, title) => {
+          const b = el('button', `arena-btn ${name}`, label);
+          b.type = 'button';
+          b.setAttribute('aria-label', title);
+          const set = (on) => (e) => {
+            e.preventDefault();
+            ui.held[name] = on;
+            b.classList.toggle('on', on);
+          };
+          b.addEventListener('pointerdown', set(true));
+          ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => b.addEventListener(t, set(false)));
+          b.addEventListener('contextmenu', (e) => e.preventDefault());
+          b.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+          return b;
+        };
+        const walk = el('div', 'arena-keys');
+        walk.append(key_('◀', 'left', 'شمال'), key_('▶', 'right', 'يمين'));
+        const fight = el('div', 'arena-keys');
+        fight.append(key_('⤒', 'jump', 'نط'), key_('🔫', 'fire', 'اضرب'));
+        pad.append(walk, fight);
+        ui.root.append(canvas, pad);
+        const fine = window.matchMedia('(pointer: fine)').matches;
+        ui.root.append(el('div', 'g-hint', fine ? 'الأسهم للحركة والنط • المسافة للضرب' : 'امشي ونط من الرصاص.. 5 إصابات وتخسر'));
+        body.append(ui.root);
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        startArena(ui, v, canvas);
+      } else {
+        ui.root.append(againButton());
+        body.append(ui.root);
+      }
+    }
+    const hearts = (n) => '❤️'.repeat(Math.max(0, n)) + '🖤'.repeat(v.max - Math.max(0, n));
+    G.ui.hud.replaceChildren(el('span', '', `أنت ${hearts(v.hp[v.you])}`), el('span', '', `${partner().slice(0, 10)} ${hearts(v.hp[1 - v.you])}`));
+    if (v.over) return `${resultLine(v, v.winner)} (الماتشات ${v.wins[v.you]}-${v.wins[1 - v.you]})`;
+    return v.phase === 'ready' ? 'استعد... 3 ثواني' : 'اضرب ونط من الرصاص! 🔥';
+  };
+  R.arena.keep = true;
+
   R.tod = (v, body) => {
     body.append(el('div', 'g-hint', `تحديات اتعملت: ${v.done}`));
     if (!v.card) {
@@ -818,6 +1263,10 @@
     if (G.phase !== 'active' || d.game !== 'draw' || !G.ui || !G.view || d.patch.round !== G.view.round) return;
     G.view.strokes.push(d.patch.stroke);
     paintStroke(G.ui, d.patch.stroke);
+  });
+
+  S.on('arena', (d) => {
+    if (G.phase === 'active' && G.type === 'arena' && G.ui && G.ui.remote) G.ui.remote(d);
   });
 
   S.on('game_declined', () => {

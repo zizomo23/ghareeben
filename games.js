@@ -858,6 +858,433 @@ GAMES.dots = {
   }
 };
 
+/* ---- Battleship ---- */
+const SEA = 7;
+const FLEET = [3, 3, 2, 2];
+const SEA_PLACE_MS = 30000;
+const SEA_TURN_MS = 20000;
+
+/** random fleet, ships never touch each other */
+function randomFleet() {
+  for (;;) {
+    const taken = new Set();
+    const ships = [];
+    for (let tries = 0; ships.length < FLEET.length && tries < 300; tries++) {
+      const len = FLEET[ships.length];
+      const across = rand(2) === 0;
+      const r = rand(across ? SEA : SEA - len + 1);
+      const c = rand(across ? SEA - len + 1 : SEA);
+      const cells = Array.from({ length: len }, (_, k) => (across ? r * SEA + c + k : (r + k) * SEA + c));
+      const clear = cells.every((x) => {
+        const row = Math.floor(x / SEA);
+        const col = x % SEA;
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const y = row + dr;
+            const z = col + dc;
+            if (y >= 0 && y < SEA && z >= 0 && z < SEA && taken.has(y * SEA + z)) return false;
+          }
+        }
+        return true;
+      });
+      if (!clear) continue;
+      cells.forEach((x) => taken.add(x));
+      ships.push(cells);
+    }
+    if (ships.length === FLEET.length) return ships;
+  }
+}
+
+GAMES.ships = {
+  init(g, now = Date.now()) {
+    g.fleet = [randomFleet(), randomFleet()];
+    g.shots = [[], []]; // shots[s] = cells fired by player s
+    g.ready = [false, false];
+    g.phase = 'place';
+    g.scores = [0, 0];
+    if (g.starter === undefined) g.starter = rand(2);
+    else g.starter = other(g.starter);
+    g.turn = g.starter;
+    g.over = false;
+    g.winner = null;
+    g.note = null;
+    startTurn(g, now, SEA_PLACE_MS);
+  },
+  act(g, s, a, now) {
+    if (a.t === 'again') {
+      if (!g.over) return false;
+      GAMES.ships.init(g, now);
+      return true;
+    }
+    if (g.over) return false;
+    if (a.t === 'timeout' && s === -1) {
+      if (a.i !== g.seq) return false;
+      if (g.phase === 'place') g.phase = 'play';
+      else g.turn = other(g.turn);
+      startTurn(g, now, SEA_TURN_MS);
+      return true;
+    }
+    if (g.phase === 'place') {
+      if (s < 0 || g.ready[s]) return false;
+      if (a.t === 'shuffle') {
+        g.fleet[s] = randomFleet();
+        return true;
+      }
+      if (a.t !== 'ready') return false;
+      g.ready[s] = true;
+      if (g.ready[0] && g.ready[1]) {
+        g.phase = 'play';
+        startTurn(g, now, SEA_TURN_MS);
+      }
+      return true;
+    }
+    const i = a.i;
+    if (a.t !== 'fire' || s !== g.turn || !Number.isInteger(i) || i < 0 || i >= SEA * SEA || g.shots[s].includes(i)) return false;
+    g.shots[s].push(i);
+    const ship = g.fleet[other(s)].find((cells) => cells.includes(i));
+    const sunk = Boolean(ship) && ship.every((x) => g.shots[s].includes(x));
+    g.note = { s, hit: Boolean(ship), sunk };
+    if (ship) g.scores[s]++;
+    else g.turn = other(s);
+    if (g.scores[s] === FLEET.reduce((x, y) => x + y, 0)) {
+      g.over = true;
+      g.winner = s;
+      g.seq++;
+    } else {
+      startTurn(g, now, SEA_TURN_MS);
+    }
+    return true;
+  },
+  view(g, s, now) {
+    const foe = other(s);
+    const fleetCells = g.fleet[foe].flat();
+    return {
+      you: s,
+      phase: g.phase,
+      size: SEA,
+      ships: g.fleet[s].flat(),
+      incoming: g.shots[foe],
+      fired: g.shots[s].map((i) => ({ i, hit: fleetCells.includes(i) })),
+      // the enemy fleet stays secret until the game ends
+      reveal: g.over ? fleetCells : null,
+      sunk: g.fleet[foe].filter((cells) => cells.every((x) => g.shots[s].includes(x))).flat(),
+      left_ships: g.fleet[foe].filter((cells) => !cells.every((x) => g.shots[s].includes(x))).map((c) => c.length),
+      ready: g.ready[s],
+      foeReady: g.ready[foe],
+      turn: g.turn,
+      note: g.note,
+      over: g.over,
+      winner: g.winner,
+      scores: g.scores,
+      left: g.over ? 0 : Math.max(0, g.deadline - now),
+      limit: g.phase === 'place' ? SEA_PLACE_MS : SEA_TURN_MS
+    };
+  }
+};
+
+/* ---- Mine hunt: finding a mine is a point ---- */
+const MINE_SIZE = 8;
+const MINE_COUNT = 15;
+const MINE_TURN_MS = 20000;
+function around(i) {
+  const r = Math.floor(i / MINE_SIZE);
+  const c = i % MINE_SIZE;
+  const out = [];
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      const y = r + dr;
+      const x = c + dc;
+      if ((dr || dc) && y >= 0 && y < MINE_SIZE && x >= 0 && x < MINE_SIZE) out.push(y * MINE_SIZE + x);
+    }
+  }
+  return out;
+}
+GAMES.mines = {
+  init(g, now = Date.now()) {
+    const cells = MINE_SIZE * MINE_SIZE;
+    g.mines = new Set(shuffle(Array.from({ length: cells }, (_, i) => i)).slice(0, MINE_COUNT));
+    g.open = Array(cells).fill(null); // number of neighbour mines, or 'a' / 'b' for a found mine
+    g.scores = [0, 0];
+    if (g.starter === undefined) g.starter = rand(2);
+    else g.starter = other(g.starter);
+    g.turn = g.starter;
+    g.over = false;
+    g.winner = null;
+    g.last = -1;
+    startTurn(g, now, MINE_TURN_MS);
+  },
+  act(g, s, a, now) {
+    if (a.t === 'again') {
+      if (!g.over) return false;
+      GAMES.mines.init(g, now);
+      return true;
+    }
+    if (g.over) return false;
+    if (a.t === 'timeout' && s === -1) {
+      if (a.i !== g.seq) return false;
+      g.turn = other(g.turn);
+      startTurn(g, now, MINE_TURN_MS);
+      return true;
+    }
+    const i = a.i;
+    if (a.t !== 'open' || s !== g.turn || !Number.isInteger(i) || i < 0 || i >= g.open.length || g.open[i] !== null) return false;
+    g.last = i;
+    if (g.mines.has(i)) {
+      g.open[i] = s === 0 ? 'a' : 'b';
+      g.scores[s]++;
+      if (g.scores[s] > MINE_COUNT / 2) {
+        g.over = true;
+        g.winner = s;
+        g.seq++;
+        return true;
+      }
+    } else {
+      // an empty area opens all at once
+      const stack = [i];
+      while (stack.length) {
+        const x = stack.pop();
+        if (g.open[x] !== null || g.mines.has(x)) continue;
+        const near = around(x);
+        g.open[x] = near.filter((y) => g.mines.has(y)).length;
+        if (g.open[x] === 0) stack.push(...near);
+      }
+      g.turn = other(s);
+    }
+    startTurn(g, now, MINE_TURN_MS);
+    return true;
+  },
+  view(g, s, now) {
+    return {
+      you: s,
+      size: MINE_SIZE,
+      total: MINE_COUNT,
+      cells: g.open.map((v) => (v === 'a' ? (s === 0 ? 'me' : 'them') : v === 'b' ? (s === 1 ? 'me' : 'them') : v)),
+      hidden: g.over ? [...g.mines] : null,
+      last: g.last,
+      turn: g.turn,
+      over: g.over,
+      winner: g.winner,
+      scores: g.scores,
+      left: g.over ? 0 : Math.max(0, g.deadline - now),
+      limit: MINE_TURN_MS
+    };
+  }
+};
+
+/* ---- Whack-a-mole: both get the same moles, each on their own board, so ping doesn't matter ---- */
+const MOLE_READY_MS = 3000;
+const MOLE_STEP_MS = 750;
+const MOLE_SHOW_MS = 950;
+const MOLE_COUNT = 32;
+const MOLE_MS = MOLE_STEP_MS * MOLE_COUNT + MOLE_SHOW_MS;
+GAMES.mole = {
+  init(g, now = Date.now()) {
+    let prev = -1;
+    g.list = Array.from({ length: MOLE_COUNT }, (_, k) => {
+      let hole = rand(8);
+      if (hole >= prev) hole++; // never the same hole twice in a row
+      if (prev === -1) hole = rand(9);
+      prev = hole;
+      return { hole, kind: k > 3 && rand(5) === 0 ? 'bomb' : rand(9) === 0 ? 'gold' : 'mole' };
+    });
+    g.hit = [new Set(), new Set()];
+    g.scores = [0, 0];
+    g.wins = g.wins || [0, 0];
+    g.phase = 'ready';
+    g.over = false;
+    g.winner = null;
+    g.match = (g.match || 0) + 1;
+    g.startAt = now + MOLE_READY_MS;
+    g.delays.push({ ms: MOLE_READY_MS, a: { t: 'go', i: g.match } });
+  },
+  act(g, s, a, now) {
+    if (a.t === 'again') {
+      if (!g.over) return false;
+      GAMES.mole.init(g, now);
+      return true;
+    }
+    if (a.t === 'go' && s === -1) {
+      if (a.i !== g.match || g.phase !== 'ready') return false;
+      g.phase = 'go';
+      g.startAt = now;
+      g.delays.push({ ms: MOLE_MS + 1200, a: { t: 'end', i: g.match } });
+      return true;
+    }
+    if (a.t === 'end' && s === -1) {
+      if (a.i !== g.match || g.phase !== 'go') return false;
+      g.phase = 'over';
+      g.over = true;
+      g.winner = g.scores[0] === g.scores[1] ? 'draw' : g.scores[0] > g.scores[1] ? 0 : 1;
+      if (g.winner !== 'draw') g.wins[g.winner]++;
+      return true;
+    }
+    const i = a.i;
+    if (a.t !== 'hit' || g.phase !== 'go' || !Number.isInteger(i) || i < 0 || i >= MOLE_COUNT || g.hit[s].has(i)) return false;
+    const age = now - g.startAt - i * MOLE_STEP_MS;
+    if (age < -300 || age > MOLE_SHOW_MS + 1500) return false;
+    g.hit[s].add(i);
+    const kind = g.list[i].kind;
+    g.scores[s] = Math.max(0, g.scores[s] + (kind === 'bomb' ? -3 : kind === 'gold' ? 3 : 1));
+    return true;
+  },
+  view(g, s, now) {
+    return {
+      you: s,
+      phase: g.phase,
+      match: g.match,
+      list: g.list,
+      step: MOLE_STEP_MS,
+      show: MOLE_SHOW_MS,
+      left: g.phase === 'ready' ? Math.max(0, g.startAt - now) : g.phase === 'go' ? Math.max(0, g.startAt + MOLE_MS - now) : 0,
+      limit: MOLE_MS,
+      scores: g.scores,
+      wins: g.wins,
+      over: g.over,
+      winner: g.winner
+    };
+  }
+};
+
+/* ---- Colour chain: repeat the chain, then add one colour to it ---- */
+const CHAIN_COLORS = 4;
+function chainTime(g) {
+  return 8000 + g.seqList.length * 1500;
+}
+GAMES.chain = {
+  init(g, now = Date.now()) {
+    g.seqList = [];
+    g.pos = 0;
+    g.taps = 0;
+    g.lastTap = -1;
+    g.scores = g.scores || [0, 0];
+    if (g.starter === undefined) g.starter = rand(2);
+    else g.starter = other(g.starter);
+    g.turn = g.starter;
+    g.turnNo = (g.turnNo || 0) + 1;
+    g.over = false;
+    g.winner = null;
+    startTurn(g, now, chainTime(g));
+  },
+  lose(g) {
+    g.over = true;
+    g.winner = other(g.turn);
+    g.scores[g.winner]++;
+    g.seq++;
+  },
+  act(g, s, a, now) {
+    if (a.t === 'again') {
+      if (!g.over) return false;
+      GAMES.chain.init(g, now);
+      return true;
+    }
+    if (g.over) return false;
+    if (a.t === 'timeout' && s === -1) {
+      if (a.i !== g.seq) return false;
+      GAMES.chain.lose(g);
+      return true;
+    }
+    const i = a.i;
+    if (a.t !== 'tap' || s !== g.turn || !Number.isInteger(i) || i < 0 || i >= CHAIN_COLORS) return false;
+    g.taps++;
+    g.lastTap = i;
+    if (g.pos < g.seqList.length) {
+      if (g.seqList[g.pos] !== i) GAMES.chain.lose(g);
+      else g.pos++;
+      return true;
+    }
+    g.seqList.push(i); // the new link
+    g.pos = 0;
+    g.turn = other(s);
+    g.turnNo++;
+    startTurn(g, now, chainTime(g));
+    return true;
+  },
+  view(g, s, now) {
+    return {
+      you: s,
+      turn: g.turn,
+      turnNo: g.turnNo,
+      // only the player who has to repeat it gets to watch the chain
+      chain: g.turn === s || g.over ? g.seqList : null,
+      length: g.seqList.length,
+      pos: g.pos,
+      taps: g.taps,
+      lastTap: g.lastTap,
+      over: g.over,
+      winner: g.winner,
+      scores: g.scores,
+      left: g.over ? 0 : Math.max(0, g.deadline - now),
+      limit: chainTime(g)
+    };
+  }
+};
+
+/* ---- Arena: two characters walk, jump and shoot. Movement is relayed live by the server, hits are counted here ---- */
+const ARENA_READY_MS = 3000;
+const ARENA_MS = 60000;
+const ARENA_HP = 5;
+GAMES.arena = {
+  init(g, now = Date.now()) {
+    g.hp = [ARENA_HP, ARENA_HP];
+    g.hits = [new Set(), new Set()];
+    g.lastHit = [0, 0];
+    g.wins = g.wins || [0, 0];
+    g.phase = 'ready';
+    g.over = false;
+    g.winner = null;
+    g.match = (g.match || 0) + 1;
+    g.startAt = now + ARENA_READY_MS;
+    g.delays.push({ ms: ARENA_READY_MS, a: { t: 'go', i: g.match } });
+  },
+  finish(g) {
+    g.phase = 'over';
+    g.over = true;
+    g.winner = g.hp[0] === g.hp[1] ? 'draw' : g.hp[0] > g.hp[1] ? 0 : 1;
+    if (g.winner !== 'draw') g.wins[g.winner]++;
+  },
+  act(g, s, a, now) {
+    if (a.t === 'again') {
+      if (!g.over) return false;
+      GAMES.arena.init(g, now);
+      return true;
+    }
+    if (a.t === 'go' && s === -1) {
+      if (a.i !== g.match || g.phase !== 'ready') return false;
+      g.phase = 'go';
+      g.startAt = now;
+      g.delays.push({ ms: ARENA_MS, a: { t: 'end', i: g.match } });
+      return true;
+    }
+    if (a.t === 'end' && s === -1) {
+      if (a.i !== g.match || g.phase !== 'go') return false;
+      GAMES.arena.finish(g);
+      return true;
+    }
+    // the player who got hit reports it, so what you see (and dodge) is what counts
+    if (a.t !== 'hurt' || g.phase !== 'go' || !Number.isInteger(a.i) || g.hits[s].has(a.i)) return false;
+    if (now - g.lastHit[s] < 400) return false;
+    g.hits[s].add(a.i);
+    g.lastHit[s] = now;
+    g.hp[s]--;
+    if (g.hp[s] <= 0) GAMES.arena.finish(g);
+    return true;
+  },
+  view(g, s, now) {
+    return {
+      you: s,
+      phase: g.phase,
+      match: g.match,
+      hp: g.hp,
+      max: ARENA_HP,
+      wins: g.wins,
+      over: g.over,
+      winner: g.winner,
+      left: g.phase === 'ready' ? Math.max(0, g.startAt - now) : g.phase === 'go' ? Math.max(0, g.startAt + ARENA_MS - now) : 0,
+      limit: ARENA_MS
+    };
+  }
+};
+
 /* ---- Draw and guess (co-op, roles swap every round) ---- */
 const DRAW_ROUNDS = 4;
 const DRAW_MS = 60000;

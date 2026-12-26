@@ -2400,3 +2400,59 @@ html, body { height: 100%; overscroll-behavior: none; }
 .rec-bar.locked { flex-wrap: wrap; justify-content: space-between; row-gap: 10px; }
 .rec-bar.locked .rec-info { order: -1; flex: 1 1 100%; }
 .rec-bar.locked .rec-cancel, .rec-bar.locked .rec-pause, .rec-bar.locked #rec-send { width: 50px; height: 50px; border-radius: 50%; }
+
+/* ---- battleship ---- */
+.game-stage:has(.sea, .mine-grid, .mole-grid, .chain-grid):not(.min) { max-height: 80%; }
+.sea { display: grid; gap: 2px; direction: ltr; flex-shrink: 0; }
+.sea-c { aspect-ratio: 1; display: grid; place-items: center; padding: 0; border: none; border-radius: 4px; background: rgba(56, 189, 248, 0.18); color: var(--text); font-size: 0.8rem; line-height: 1; touch-action: manipulation; }
+.sea.foe { width: min(62vw, 250px, 34vh); }
+.sea.foe .sea-c { cursor: pointer; }
+.sea.foe .sea-c:disabled { cursor: default; }
+.sea.own { width: min(26vw, 110px); }
+.sea.own.big { width: min(70vw, 230px, 30vh); }
+.sea.own:not(.big) .sea-c { font-size: 0.5rem; border-radius: 2px; }
+.sea-c.ship { background: #3b82f6; }
+.sea-c.hit { background: #f59e0b; }
+.sea-c.sunk { background: #ef4444; }
+.sea-c.miss { background: var(--bg-input); }
+.sea-boards { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.sea-side { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 34vw; text-align: center; }
+.sea-actions { display: flex; gap: 8px; }
+
+/* ---- mine hunt ---- */
+.mine-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; width: min(100%, 290px, 38vh); direction: ltr; flex-shrink: 0; }
+.mine-c { aspect-ratio: 1; padding: 0; border: none; border-radius: 6px; background: var(--border-strong); color: var(--text); font-family: inherit; font-weight: 900; font-size: 0.85rem; cursor: pointer; touch-action: manipulation; }
+.mine-c:disabled { cursor: default; }
+.mine-c.open { background: var(--bg-input); }
+.mine-c.n1 { color: var(--secondary); }
+.mine-c.n2 { color: #22c55e; }
+.mine-c.n3 { color: #f59e0b; }
+.mine-c.n4 { color: #ef4444; }
+.mine-c.flag.me { background: var(--accent); }
+.mine-c.flag.them { background: #f59e0b; }
+.mine-c.last { box-shadow: 0 0 0 2px var(--text); }
+
+/* ---- whack-a-mole ---- */
+.mole-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: min(100%, 260px, 34vh); flex-shrink: 0; }
+.mole-hole { aspect-ratio: 1; border-radius: 50%; border: 3px solid #a16207; background: radial-gradient(circle at 50% 70%, #1c1008, #4a2c10); font-size: 2.2rem; line-height: 1; cursor: pointer; touch-action: manipulation; user-select: none; }
+
+/* ---- colour chain ---- */
+.chain-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: min(100%, 230px, 32vh); direction: ltr; flex-shrink: 0; }
+.chain-pad { aspect-ratio: 1; border: none; border-radius: 18px; opacity: 0.45; cursor: pointer; touch-action: manipulation; transition: opacity 0.1s, transform 0.1s; }
+.chain-pad.c0 { background: #ef4444; }
+.chain-pad.c1 { background: #3b82f6; }
+.chain-pad.c2 { background: #eab308; }
+.chain-pad.c3 { background: #22c55e; }
+.chain-pad:not(:disabled) { opacity: 0.75; }
+.chain-pad.lit, .chain-pad:active:not(:disabled) { opacity: 1; transform: scale(1.06); box-shadow: 0 0 22px currentColor; }
+
+/* ---- arena ---- */
+.game-stage:has(.arena):not(.min) { max-height: 85%; }
+.arena { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
+.arena-hud { display: flex; justify-content: space-between; gap: 8px; width: min(100%, 440px); font-size: 0.78rem; font-weight: 800; }
+.arena-canvas { width: min(100%, 440px, 60vh); aspect-ratio: 16 / 9; flex-shrink: 0; border-radius: 12px; border: 2px solid var(--border-strong); }
+.arena-pad { display: flex; justify-content: space-between; gap: 12px; width: min(100%, 440px); direction: ltr; }
+.arena-keys { display: flex; gap: 8px; }
+.arena-btn { width: 62px; height: 56px; border-radius: 16px; border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text); font-size: 1.4rem; font-weight: 900; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.arena-btn.fire { background: var(--danger); border-color: var(--danger); }
+.arena-btn.on { transform: scale(0.92); filter: brightness(1.35); }

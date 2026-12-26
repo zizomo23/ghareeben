@@ -224,6 +224,19 @@ function allow(state, key, max, windowMs) {
   return true;
 }
 
+function sanitizeArena(data) {
+  const num = (v) => (Number.isFinite(v) ? Math.max(-50, Math.min(850, Math.round(v))) : null);
+  const x = num(data.x);
+  const y = num(data.y);
+  if (x === null || y === null) return null;
+  const out = { x, y, f: data.f === -1 ? -1 : 1 };
+  const b = data.shot;
+  if (b && Number.isInteger(b.i) && num(b.x) !== null && num(b.y) !== null) {
+    out.shot = { i: b.i, x: num(b.x), y: num(b.y), d: b.d === -1 ? -1 : 1 };
+  }
+  return out;
+}
+
 function sanitizeClientId(raw) {
   if (typeof raw !== 'string') return '';
   return /^[A-Za-z0-9_-]{8,64}$/.test(raw) ? raw : '';
@@ -632,6 +645,16 @@ wss.on('connection', (ws, req) => {
     }
 
     if (!data || typeof data.type !== 'string') return;
+
+    // live movement in the arena game: frequent and tiny, so it has its own limit
+    if (data.type === 'arena') {
+      const game = state.pair && state.pair.game;
+      if (!game || game.type !== 'arena' || game.status !== 'active' || !allow(state, 'arena', 200, 10000)) return;
+      const slot = game.players.indexOf(ws);
+      const move = sanitizeArena(data);
+      if (slot !== -1 && move) sendJson(game.players[1 - slot], { type: 'arena', ...move });
+      return;
+    }
 
     // Global flood protection (all events)
     if (!allow(state, 'all', 80, 10000)) return;
