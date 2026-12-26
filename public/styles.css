@@ -2037,18 +2037,6 @@ html, body { height: 100%; overscroll-behavior: none; }
 .num-chip.hit { background: var(--accent-soft); border-color: var(--accent); }
 
 /* Hangman */
-.hang-top { display: flex; align-items: center; gap: 12px; }
-.hang-svg { width: 92px; height: 92px; color: var(--text); }
-.hang-side { display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; font-weight: 700; }
-.hang-cat { color: var(--text-muted); }
-.hang-word { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; direction: rtl; }
-.hang-l { width: 32px; height: 38px; display: grid; place-items: center; border-bottom: 3px solid var(--border-strong); font-size: 1.4rem; font-weight: 800; }
-.hang-l.on { color: var(--accent); border-color: var(--accent); }
-.hang-keys { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; width: min(100%, 340px); }
-.hang-k { padding: 7px 0; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text); font-family: inherit; font-size: 1rem; font-weight: 800; cursor: pointer; }
-.hang-k.good { background: var(--accent-soft); border-color: var(--accent); }
-.hang-k.bad { background: var(--danger-soft); border-color: var(--danger); text-decoration: line-through; }
-.hang-k:disabled { cursor: default; opacity: 0.75; }
 
 /* Would you rather / compat / trivia */
 .wyr-title, .tri-q, .cmp-q { font-weight: 900; font-size: 1.02rem; text-align: center; line-height: 1.6; }
@@ -2172,9 +2160,6 @@ html, body { height: 100%; overscroll-behavior: none; }
   .xo-grid { grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(3, 56px); }
   .xo-c { font-size: 1.6rem; }
   .rps-b { min-width: 72px; padding: 10px; }
-  .hang-keys { grid-template-columns: repeat(8, 1fr); gap: 4px; }
-  .hang-k { padding: 6px 0; font-size: 0.92rem; }
-  .hang-svg { width: 76px; height: 76px; }
   .react-pad { height: 96px; }
   .voice-msg { min-width: 190px; }
   .emoji-panel { margin: 0 -10px 8px; padding: 4px 10px 0; max-height: 190px; }
@@ -2340,3 +2325,83 @@ html, body { height: 100%; overscroll-behavior: none; }
 .call-action.end { background: var(--danger); border-color: var(--danger); color: #fff; }
 .call-action[aria-pressed="true"] { background: var(--danger-soft); border-color: var(--danger); }
 .control-btn.in-call { border-color: var(--accent); background: var(--accent-soft); }
+
+/* ---- leave button (clearly "leave + new stranger") ---- */
+.next-btn { flex-direction: column; gap: 1px; line-height: 1.2; background: var(--danger); border-color: var(--danger); color: #fff; }
+.next-btn:hover, .next-btn.confirming { background: #b91c1c; color: #fff; }
+.next-icon { font-size: 0.72em; opacity: 0.95; white-space: nowrap; }
+#next-btn-text { white-space: nowrap; }
+
+/* ---- "end game" looks different from the leave button ---- */
+.gs-head { flex-wrap: wrap; row-gap: 4px; }
+.gs-title { margin-inline-end: auto; }
+.gs-status { order: 5; flex: 1 1 100%; }
+.gs-btn.exit { color: #f59e0b; border-color: #f59e0b; }
+.gs-btn.exit.confirm { background: #f59e0b; border-color: #f59e0b; color: #111827; }
+
+/* ---- turn timer ---- */
+.g-timer { width: min(100%, 300px); height: 6px; flex-shrink: 0; border-radius: 99px; background: var(--bg-input); overflow: hidden; }
+.g-timer i { display: block; height: 100%; width: 100%; background: var(--accent); animation: gTimer linear forwards; }
+@keyframes gTimer { from { width: 100%; } 70% { background: #f59e0b; } to { width: 0; background: var(--danger); } }
+
+/* ---- memory 4x4 ---- */
+.mem-grid.mem-16 { width: min(100%, 250px); gap: 6px; }
+.mem-card.up { animation: popIn 0.18s ease-out; }
+
+/* ---- guess the number ---- */
+.num-track { position: relative; width: min(100%, 280px); height: 10px; flex-shrink: 0; border-radius: 99px; background: var(--bg-input); border: 1px solid var(--border); }
+.num-track i { position: absolute; top: 0; bottom: 0; border-radius: 99px; background: var(--accent); }
+.num-last { font-size: 0.85rem; font-weight: 800; }
+.num-last.hot { color: #f97316; }
+.num-last.warm { color: #f59e0b; }
+.num-last.cold { color: var(--secondary); }
+.num-input.bad { border-color: var(--danger); color: var(--danger); }
+.num-keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; width: min(100%, 300px); direction: ltr; }
+.num-key { padding: 9px 0; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text); font-family: inherit; font-size: 1.05rem; font-weight: 800; cursor: pointer; touch-action: manipulation; }
+.num-keys .g-btn { padding: 0; }
+
+/* ---- tug of war ---- */
+.tug, .draw, .draw-top, .draw-bottom { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+.tug-rope { position: relative; display: flex; justify-content: space-between; align-items: center; width: min(100%, 320px); height: 42px; flex-shrink: 0; font-size: 0.75rem; font-weight: 800; }
+.tug-rope::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 5px; margin-top: -2px; border-radius: 99px; background: #a16207; }
+.tug-side { position: relative; z-index: 1; max-width: 30%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 2px 8px; border-radius: 99px; background: var(--bg-card); border: 1px solid var(--border-strong); }
+.tug-side.me { border-color: var(--accent); }
+.tug-knot { position: absolute; z-index: 2; font-size: 1.6rem; transform: translateX(50%); transition: right 0.25s ease-out; }
+
+/* ---- dots and boxes ---- */
+.dots-grid { display: grid; grid-template-columns: repeat(4, 16px 44px) 16px; grid-template-rows: repeat(4, 16px 44px) 16px; flex-shrink: 0; direction: ltr; }
+.dots-dot { width: 10px; height: 10px; place-self: center; border-radius: 50%; background: var(--text); }
+.dots-edge { position: relative; border: none; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
+.dots-edge::before { content: ''; position: absolute; border-radius: 4px; background: var(--border-strong); }
+.dots-edge.h::before { left: 0; right: 0; top: 5px; height: 6px; }
+.dots-edge.v::before { top: 0; bottom: 0; left: 5px; width: 6px; }
+.dots-edge.h::after { content: ''; position: absolute; left: 0; right: 0; top: -7px; bottom: -7px; }
+.dots-edge.v::after { content: ''; position: absolute; top: 0; bottom: 0; left: -7px; right: -7px; }
+.dots-edge.me::before { background: var(--accent); }
+.dots-edge.them::before { background: #f59e0b; }
+.dots-edge.last::before { box-shadow: 0 0 8px currentColor; }
+.dots-edge:disabled { cursor: default; }
+.dots-box { display: grid; place-items: center; font-weight: 900; border-radius: 6px; }
+.dots-box.me { background: var(--accent-soft); color: var(--accent); }
+.dots-box.them { background: rgba(245, 158, 11, 0.18); color: #f59e0b; }
+
+/* ---- draw and guess ---- */
+.draw-word { font-weight: 900; font-size: 1.05rem; }
+.draw-canvas { width: min(100%, 240px); aspect-ratio: 1; flex-shrink: 0; border-radius: 14px; background: #fff; border: 2px solid var(--border-strong); }
+.draw-canvas.mine { width: min(100%, 280px); touch-action: none; cursor: crosshair; border-color: var(--accent); }
+.draw-opts { grid-template-columns: repeat(3, 1fr); }
+
+/* the drawing game needs a taller stage so the board and the answers are both visible */
+.game-stage:has(.draw):not(.min) { max-height: 80%; }
+.draw-canvas { width: min(100%, 240px, 27vh); }
+.draw-canvas.mine { width: min(100%, 290px, 34vh); }
+.draw .g-timer, .draw-top .g-hint { flex-shrink: 0; }
+.draw-opts { gap: 5px; }
+.draw-opts .cmp-opt { padding: 7px 4px; font-size: 0.82rem; }
+
+/* six header buttons must stay on one line on narrow phones */
+@media (max-width: 400px) {
+  .chat-controls { gap: 4px; }
+  .control-btn { padding-inline: 0; font-size: 0.62rem; }
+  .control-btn .btn-label { white-space: nowrap; }
+}

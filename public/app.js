@@ -416,7 +416,7 @@
   const redoOnboardingBtn = document.getElementById('redo-onboarding-btn');
   redoOnboardingBtn.addEventListener('click', () => {
     if (currentView === 'chat' && isChatActive) {
-      showBanner({ id: 'leave-hint', tone: 'info', ttl: 3500, text: 'أنهِ المحادثة الأول بزرار «التالي» وبعدين ارجع للإعداد.' });
+      showBanner({ id: 'leave-hint', tone: 'info', ttl: 3500, text: 'أنهِ المحادثة الأول بزرار «غريب جديد» وبعدين ارجع للإعداد.' });
       return;
     }
     profileModal.classList.add('hidden');
@@ -1374,7 +1374,7 @@
     }
     if (currentView === 'chat' && isChatActive) {
       pushGuard();
-      showBanner({ id: 'leave-hint', tone: 'info', ttl: 3500, text: 'عشان تغادر المحادثة استخدم زرار «التالي» 👆' });
+      showBanner({ id: 'leave-hint', tone: 'info', ttl: 3500, text: 'عشان تغادر المحادثة استخدم زرار «غريب جديد» 👇' });
     }
   });
 
@@ -1534,7 +1534,7 @@
   brandHome.addEventListener('click', () => {
     if (currentView === 'chat' && isChatActive) {
       // leaving a live chat is only possible with the "Next" button
-      showBanner({ id: 'leave-hint', tone: 'info', ttl: 3500, text: 'عشان تغادر المحادثة استخدم زرار «التالي» 👆' });
+      showBanner({ id: 'leave-hint', tone: 'info', ttl: 3500, text: 'عشان تغادر المحادثة استخدم زرار «غريب جديد» 👇' });
       return;
     }
     if (currentView === 'searching') sendWs({ type: 'cancel_search' });
@@ -1734,7 +1734,7 @@
     isConfirmingNext = false;
     clearTimeout(nextConfirmTimer);
     nextBtn.classList.remove('confirming');
-    nextBtnText.textContent = 'التالي';
+    nextBtnText.textContent = 'غريب جديد';
   }
 
   function handleNextAction() {

@@ -495,6 +495,7 @@ function sanitizeAction(a) {
   if (typeof a.c === 'string') out.c = a.c.slice(0, 10);
   if (typeof a.l === 'string') out.l = a.l.slice(0, 2);
   if (typeof a.kind === 'string') out.kind = a.kind.slice(0, 8);
+  if (typeof a.p === 'string') out.p = a.p.slice(0, 600);
   return out;
 }
 
@@ -860,7 +861,10 @@ wss.on('connection', (ws, req) => {
         if (slot === -1) return;
         const changed = actGame(game.g, slot, sanitizeAction(data.a), Date.now());
         scheduleGameDelays(pair);
-        if (changed) broadcastGame(pair);
+        const patch = game.g.patch;
+        game.g.patch = null;
+        if (changed && patch) sendJson(game.players[patch.to], { type: 'game_patch', game: game.type, patch: patch.data });
+        else if (changed) broadcastGame(pair);
         break;
       }
 

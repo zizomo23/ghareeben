@@ -88,18 +88,14 @@ const TRIVIA = [
   ['عاصمة الإمارات؟', ['دبي', 'الشارقة', 'العين', 'أبوظبي'], 3]
 ];
 
-// Hangman words use only the 28 Arabic letters + ة (already normalized)
-const HANGMAN = [
-  ['حيوان', 'زرافة'], ['حيوان', 'حصان'], ['حيوان', 'غزال'], ['حيوان', 'دلفين'], ['حيوان', 'ثعلب'],
-  ['حيوان', 'بطريق'], ['حيوان', 'سلحفاة'], ['حيوان', 'عصفور'], ['حيوان', 'فراشة'], ['حيوان', 'تمساح'],
-  ['فاكهة', 'برتقال'], ['فاكهة', 'مانجو'], ['فاكهة', 'فراولة'], ['فاكهة', 'بطيخ'], ['فاكهة', 'رمان'],
-  ['فاكهة', 'عنب'], ['فاكهة', 'تفاح'], ['بلد', 'مصر'], ['بلد', 'السعودية'], ['بلد', 'المغرب'],
-  ['بلد', 'فلسطين'], ['بلد', 'الجزائر'], ['بلد', 'العراق'], ['بلد', 'السودان'], ['بلد', 'ليبيا'],
-  ['أكلة', 'كشري'], ['أكلة', 'فلافل'], ['أكلة', 'شاورما'], ['أكلة', 'مكرونة'], ['أكلة', 'كنافة'],
-  ['أكلة', 'ملوخية'], ['أكلة', 'بيتزا'], ['شيء', 'تلفزيون'], ['شيء', 'كمبيوتر'], ['شيء', 'مفتاح'],
-  ['شيء', 'سيارة'], ['شيء', 'طيارة'], ['شيء', 'كرسي'], ['شيء', 'ساعة'], ['شيء', 'شباك']
+// Draw & guess words
+const DRAW_WORDS = [
+  '🐱 قطة', '🐟 سمكة', '🐘 فيل', '🦒 زرافة', '🐍 تعبان', '🦋 فراشة', '🐢 سلحفاة', '🐪 جمل',
+  '🍎 تفاحة', '🍌 موزة', '🍕 بيتزا', '🍦 آيس كريم', '🍉 بطيخة', '☕ كوباية قهوة', '🎂 تورتة', '🍔 برجر',
+  '🏠 بيت', '🚗 عربية', '✈️ طيارة', '🚲 عجلة', '⛵ مركب', '🚀 صاروخ', '🌳 شجرة', '🌸 وردة',
+  '☀️ شمس', '🌙 قمر', '⭐ نجمة', '🌧️ مطر', '⛰️ جبل', '🔑 مفتاح', '⏰ منبه', '👓 نضارة',
+  '☂️ شمسية', '📱 موبايل', '💡 لمبة', '✂️ مقص', '🎸 جيتار', '⚽ كورة', '👑 تاج', '🔺 هرم'
 ];
-const AR_LETTERS = Array.from('ابتثجحخدذرزسشصضطظعغفقكلمنهوية');
 
 const TRUTHS = [
   'إيه أكتر موقف محرج حصلك ومبتنساهوش؟',
@@ -287,40 +283,64 @@ GAMES.c4 = {
   }
 };
 
-/* ---- Memory pairs ---- */
+/* ---- Memory pairs: a match keeps the turn, every turn has a time limit ---- */
+const MEM_PAIRS = 8;
+const MEM_TURN_MS = 20000;
+
+/** (re)starts the turn clock; older timeouts are ignored thanks to the sequence number */
+function startTurn(g, now, ms) {
+  g.seq = (g.seq || 0) + 1;
+  g.deadline = now + ms;
+  g.delays.push({ ms, a: { t: 'timeout', i: g.seq } });
+}
+
 GAMES.memory = {
-  init(g) {
-    const faces = shuffle(MEMORY_EMOJIS).slice(0, 6);
+  init(g, now = Date.now()) {
+    const faces = shuffle(MEMORY_EMOJIS).slice(0, MEM_PAIRS);
     g.cards = shuffle([...faces, ...faces]);
-    g.st = Array(12).fill(0); // 0 hidden, 1 face up, 2 matched
-    g.owner = Array(12).fill(-1);
+    g.st = Array(MEM_PAIRS * 2).fill(0); // 0 hidden, 1 face up, 2 matched
+    g.owner = Array(MEM_PAIRS * 2).fill(-1);
+    g.scores = [0, 0];
+    g.wins = g.wins || [0, 0];
+    g.streak = 0;
     g.up = [];
     g.lock = false;
     if (g.starter === undefined) g.starter = rand(2);
     g.turn = g.starter;
     g.over = false;
     g.winner = null;
+    startTurn(g, now, MEM_TURN_MS);
   },
-  act(g, s, a) {
+  act(g, s, a, now) {
     if (a.t === 'again') {
       if (!g.over) return false;
       g.starter = other(g.starter);
-      GAMES.memory.init(g);
+      GAMES.memory.init(g, now);
       return true;
     }
-    if (a.t === 'resolve' && s === -1) {
-      if (!g.lock) return false;
+    const passTurn = () => {
       g.up.forEach((i) => {
         g.st[i] = 0;
       });
       g.up = [];
       g.lock = false;
+      g.streak = 0;
       g.turn = other(g.turn);
+      startTurn(g, now, MEM_TURN_MS);
+    };
+    if (a.t === 'resolve' && s === -1) {
+      if (!g.lock || a.i !== g.seq) return false;
+      passTurn();
+      return true;
+    }
+    if (a.t === 'timeout' && s === -1) {
+      if (a.i !== g.seq || g.over || g.lock) return false;
+      passTurn();
       return true;
     }
     if (a.t !== 'flip' || g.over || g.lock || s !== g.turn) return false;
     const i = a.i;
-    if (!Number.isInteger(i) || i < 0 || i > 11 || g.st[i] !== 0) return false;
+    if (!Number.isInteger(i) || i < 0 || i >= g.cards.length || g.st[i] !== 0) return false;
     g.st[i] = 1;
     g.up.push(i);
     if (g.up.length === 2) {
@@ -331,19 +351,25 @@ GAMES.memory = {
         g.owner[x] = s;
         g.owner[y] = s;
         g.scores[s]++;
+        g.streak++;
         g.up = [];
         if (g.st.every((v) => v === 2)) {
           g.over = true;
           g.winner = g.scores[0] === g.scores[1] ? 'draw' : g.scores[0] > g.scores[1] ? 0 : 1;
+          if (g.winner !== 'draw') g.wins[g.winner]++;
+          g.seq++;
+        } else {
+          startTurn(g, now, MEM_TURN_MS);
         }
       } else {
         g.lock = true;
-        g.delays.push({ ms: 1100, a: { t: 'resolve' } });
+        g.seq++; // stop the turn clock while both cards are showing
+        g.delays.push({ ms: 1100, a: { t: 'resolve', i: g.seq } });
       }
     }
     return true;
   },
-  view(g, s) {
+  view(g, s, now) {
     return {
       you: s,
       cards: g.cards.map((c, i) => (g.st[i] === 0 ? null : c)),
@@ -352,109 +378,101 @@ GAMES.memory = {
       turn: g.turn,
       over: g.over,
       winner: g.winner,
-      scores: g.scores
+      scores: g.scores,
+      wins: g.wins,
+      streak: g.streak,
+      locked: g.lock,
+      left: g.over || g.lock ? 0 : Math.max(0, g.deadline - now),
+      limit: MEM_TURN_MS
     };
   }
 };
 
-/* ---- Guess the number ---- */
+/* ---- Guess the number: best of 3 rounds ---- */
+const NUM_TURN_MS = 20000;
+const NUM_ROUNDS_TO_WIN = 2;
 GAMES.number = {
-  init(g) {
-    g.secret = 1 + rand(100);
+  init(g, now = Date.now()) {
+    g.scores = [0, 0];
+    g.round = 0;
+    g.over = false;
+    g.winner = null;
     if (g.starter === undefined) g.starter = rand(2);
-    g.turn = g.starter;
+    GAMES.number.startRound(g, now);
+  },
+  startRound(g, now) {
+    g.round++;
+    g.secret = 1 + rand(100);
+    g.turn = (g.starter + g.round - 1) % 2;
     g.hist = [];
     g.lo = 1;
     g.hi = 100;
-    g.over = false;
-    g.winner = null;
+    g.roundWinner = null;
+    startTurn(g, now, NUM_TURN_MS);
   },
-  act(g, s, a) {
+  act(g, s, a, now) {
     if (a.t === 'again') {
       if (!g.over) return false;
       g.starter = other(g.starter);
-      GAMES.number.init(g);
+      GAMES.number.init(g, now);
       return true;
     }
-    if (a.t !== 'guess' || g.over || s !== g.turn) return false;
+    if (a.t === 'next' && s === -1) {
+      if (a.i !== g.round || g.roundWinner === null || g.over) return false;
+      GAMES.number.startRound(g, now);
+      return true;
+    }
+    if (g.over || g.roundWinner !== null) return false;
+    if (a.t === 'timeout' && s === -1) {
+      if (a.i !== g.seq) return false;
+      g.turn = other(g.turn);
+      startTurn(g, now, NUM_TURN_MS);
+      return true;
+    }
+    if (a.t !== 'guess' || s !== g.turn) return false;
     const n = a.n;
-    if (!Number.isInteger(n) || n < 1 || n > 100) return false;
+    if (!Number.isInteger(n) || n < g.lo || n > g.hi) return false;
     let h = 'hit';
     if (n < g.secret) {
       h = 'up';
-      g.lo = Math.max(g.lo, n + 1);
+      g.lo = n + 1;
     } else if (n > g.secret) {
       h = 'down';
-      g.hi = Math.min(g.hi, n - 1);
+      g.hi = n - 1;
     }
-    g.hist.push({ s, n, h });
-    if (g.hist.length > 30) g.hist.shift();
+    const off = Math.abs(n - g.secret);
+    g.hist.push({ s, n, h, heat: off === 0 ? 'hit' : off <= 5 ? 'hot' : off <= 15 ? 'warm' : 'cold' });
     if (h === 'hit') {
-      g.over = true;
-      g.winner = s;
+      g.roundWinner = s;
       g.scores[s]++;
+      g.seq++;
+      if (g.scores[s] >= NUM_ROUNDS_TO_WIN) {
+        g.over = true;
+        g.winner = s;
+      } else {
+        g.delays.push({ ms: 3000, a: { t: 'next', i: g.round } });
+      }
     } else {
       g.turn = other(s);
+      startTurn(g, now, NUM_TURN_MS);
     }
     return true;
   },
-  view(g, s) {
-    return { you: s, turn: g.turn, hist: g.hist, lo: g.lo, hi: g.hi, over: g.over, winner: g.winner, secret: g.over ? g.secret : null, scores: g.scores };
-  }
-};
-
-/* ---- Hangman (co-op, alternate guesses) ---- */
-GAMES.hangman = {
-  init(g) {
-    const [cat, word] = pick(HANGMAN);
-    g.cat = cat;
-    g.letters = Array.from(word);
-    g.guessed = [];
-    g.lives = 6;
-    if (g.starter === undefined) g.starter = rand(2);
-    g.turn = g.starter;
-    g.over = false;
-    g.won = false;
-  },
-  act(g, s, a) {
-    if (a.t === 'again') {
-      if (!g.over) return false;
-      g.starter = other(g.starter);
-      GAMES.hangman.init(g);
-      return true;
-    }
-    if (a.t !== 'letter' || g.over || s !== g.turn) return false;
-    const l = a.l;
-    if (typeof l !== 'string' || !AR_LETTERS.includes(l) || g.guessed.includes(l)) return false;
-    g.guessed.push(l);
-    if (g.letters.includes(l)) {
-      g.scores[s] += g.letters.filter((c) => c === l).length;
-      if (g.letters.every((c) => g.guessed.includes(c))) {
-        g.over = true;
-        g.won = true;
-      }
-    } else {
-      g.lives--;
-      if (g.lives <= 0) {
-        g.over = true;
-        g.won = false;
-      }
-    }
-    if (!g.over) g.turn = other(s);
-    return true;
-  },
-  view(g, s) {
+  view(g, s, now) {
     return {
       you: s,
-      cat: g.cat,
-      mask: g.letters.map((c) => (g.over || g.guessed.includes(c) ? c : null)),
-      guessed: g.guessed,
-      wrong: g.guessed.filter((c) => !g.letters.includes(c)),
-      lives: g.lives,
       turn: g.turn,
+      round: g.round,
+      hist: g.hist,
+      lo: g.lo,
+      hi: g.hi,
       over: g.over,
-      won: g.won,
-      scores: g.scores
+      winner: g.winner,
+      roundWinner: g.roundWinner,
+      secret: g.roundWinner === null ? null : g.secret,
+      scores: g.scores,
+      left: g.roundWinner === null ? Math.max(0, g.deadline - now) : 0,
+      limit: NUM_TURN_MS
     };
   }
 };
@@ -633,10 +651,13 @@ GAMES.trivia = {
   }
 };
 
-/* ---- Reaction duel ---- */
+/* ---- Reaction duel: each phone measures its own reaction time, so a slow network doesn't lose ---- */
 const REACTION_ROUNDS = 5;
+const REACTION_WINDOW_MS = 3000;
 GAMES.reaction = {
   init(g) {
+    g.scores = [0, 0];
+    g.best = [null, null];
     g.round = 1;
     g.over = false;
     GAMES.reaction.startRound(g);
@@ -644,14 +665,24 @@ GAMES.reaction = {
   startRound(g) {
     g.phase = 'wait';
     g.res = null;
+    g.ms = [null, null];
     g.goAt = 0;
     g.delays.push({ ms: 1500 + rand(2800), a: { t: 'go', r: g.round } });
   },
-  finishRound(g, res) {
+  finishRound(g, falseStart) {
+    const [x, y] = g.ms;
+    let winner = 'none';
+    if (falseStart !== undefined) winner = other(falseStart);
+    else if (x !== null && y !== null) winner = x === y ? 'none' : x < y ? 0 : 1;
+    else if (x !== null) winner = 0;
+    else if (y !== null) winner = 1;
+    if (winner !== 'none') g.scores[winner]++;
+    [0, 1].forEach((k) => {
+      if (g.ms[k] !== null && (g.best[k] === null || g.ms[k] < g.best[k])) g.best[k] = g.ms[k];
+    });
     g.phase = 'result';
-    g.res = res;
-    g.scores[res.winner]++;
-    g.delays.push({ ms: 2200, a: { t: 'next', r: g.round } });
+    g.res = { winner, ms: g.ms.slice(), falseStart };
+    g.delays.push({ ms: 2600, a: { t: 'next', r: g.round } });
   },
   act(g, s, a, now) {
     if (a.t === 'again') {
@@ -663,6 +694,12 @@ GAMES.reaction = {
       if (a.r !== g.round || g.phase !== 'wait') return false;
       g.phase = 'go';
       g.goAt = now;
+      g.delays.push({ ms: REACTION_WINDOW_MS, a: { t: 'close', r: g.round } });
+      return true;
+    }
+    if (a.t === 'close' && s === -1) {
+      if (a.r !== g.round || g.phase !== 'go') return false;
+      GAMES.reaction.finishRound(g);
       return true;
     }
     if (a.t === 'next' && s === -1) {
@@ -677,19 +714,252 @@ GAMES.reaction = {
       return true;
     }
     if (a.t !== 'press' || g.over) return false;
-    if (g.phase === 'wait') {
-      GAMES.reaction.finishRound(g, { winner: other(s), falseStart: s });
+    // no measured time = the screen was still red when the finger touched it
+    const early = !Number.isFinite(a.n);
+    if (g.phase === 'wait' || (g.phase === 'go' && early && g.ms[s] === null)) {
+      GAMES.reaction.finishRound(g, s);
       return true;
     }
-    if (g.phase === 'go') {
-      GAMES.reaction.finishRound(g, { winner: s, ms: Math.max(0, now - g.goAt) });
+    if (g.phase !== 'go' || g.ms[s] !== null) return false;
+    g.ms[s] = Math.round(Math.max(80, Math.min(a.n, Math.max(80, now - g.goAt))));
+    if (g.ms[0] !== null && g.ms[1] !== null) GAMES.reaction.finishRound(g);
+    return true;
+  },
+  view(g, s) {
+    const winner = g.over ? (g.scores[0] === g.scores[1] ? 'draw' : g.scores[0] > g.scores[1] ? 0 : 1) : null;
+    return {
+      you: s,
+      phase: g.phase,
+      round: g.round,
+      total: REACTION_ROUNDS,
+      res: g.res,
+      mine: g.ms[s],
+      partnerPressed: g.ms[other(s)] !== null,
+      best: g.best,
+      scores: g.scores,
+      over: g.over,
+      winner
+    };
+  }
+};
+
+/* ---- Tug of war: tap as fast as you can ---- */
+const TUG_READY_MS = 3000;
+const TUG_MS = 15000;
+const TUG_GOAL = 30; // lead needed to win before the time ends
+GAMES.tug = {
+  init(g, now = Date.now()) {
+    g.taps = [0, 0];
+    g.wins = g.wins || [0, 0];
+    g.phase = 'ready';
+    g.over = false;
+    g.winner = null;
+    g.match = (g.match || 0) + 1;
+    g.startAt = now + TUG_READY_MS;
+    g.delays.push({ ms: TUG_READY_MS, a: { t: 'go', i: g.match } });
+  },
+  finish(g) {
+    const lead = g.taps[0] - g.taps[1];
+    g.phase = 'over';
+    g.over = true;
+    g.winner = lead === 0 ? 'draw' : lead > 0 ? 0 : 1;
+    if (g.winner !== 'draw') g.wins[g.winner]++;
+  },
+  act(g, s, a, now) {
+    if (a.t === 'again') {
+      if (!g.over) return false;
+      GAMES.tug.init(g, now);
+      return true;
+    }
+    if (a.t === 'go' && s === -1) {
+      if (a.i !== g.match || g.phase !== 'ready') return false;
+      g.phase = 'go';
+      g.startAt = now;
+      g.delays.push({ ms: TUG_MS, a: { t: 'end', i: g.match } });
+      return true;
+    }
+    if (a.t === 'end' && s === -1) {
+      if (a.i !== g.match || g.phase !== 'go') return false;
+      GAMES.tug.finish(g);
+      return true;
+    }
+    if (a.t !== 'pull' || g.phase !== 'go' || !Number.isInteger(a.n) || a.n < 1) return false;
+    // humanly possible speed only
+    const max = Math.ceil(((now - g.startAt) / 1000) * 15) + 5;
+    g.taps[s] = Math.min(max, g.taps[s] + Math.min(a.n, 8));
+    if (Math.abs(g.taps[0] - g.taps[1]) >= TUG_GOAL) GAMES.tug.finish(g);
+    return true;
+  },
+  view(g, s, now) {
+    return {
+      you: s,
+      phase: g.phase,
+      match: g.match,
+      left: g.phase === 'ready' ? Math.max(0, g.startAt - now) : g.phase === 'go' ? Math.max(0, g.startAt + TUG_MS - now) : 0,
+      limit: TUG_MS,
+      goal: TUG_GOAL,
+      taps: g.taps,
+      scores: g.wins,
+      over: g.over,
+      winner: g.winner
+    };
+  }
+};
+
+/* ---- Dots and boxes (4x4 boxes) ---- */
+const DOTS_N = 4;
+const DOTS_H = (DOTS_N + 1) * DOTS_N; // horizontal edges come first, then the vertical ones
+function boxEdges(r, c) {
+  return [r * DOTS_N + c, (r + 1) * DOTS_N + c, DOTS_H + r * (DOTS_N + 1) + c, DOTS_H + r * (DOTS_N + 1) + c + 1];
+}
+GAMES.dots = {
+  init(g) {
+    if (g.starter === undefined) g.starter = rand(2);
+    g.edges = Array(DOTS_H * 2).fill(-1);
+    g.boxes = Array(DOTS_N * DOTS_N).fill(-1);
+    g.scores = [0, 0];
+    g.turn = g.starter;
+    g.last = -1;
+    g.over = false;
+    g.winner = null;
+  },
+  act(g, s, a) {
+    if (a.t === 'again') {
+      if (!g.over) return false;
+      g.starter = other(g.starter);
+      GAMES.dots.init(g);
+      return true;
+    }
+    const i = a.i;
+    if (a.t !== 'line' || g.over || s !== g.turn || !Number.isInteger(i) || i < 0 || i >= g.edges.length || g.edges[i] !== -1) return false;
+    g.edges[i] = s;
+    g.last = i;
+    let closed = 0;
+    for (let r = 0; r < DOTS_N; r++) {
+      for (let c = 0; c < DOTS_N; c++) {
+        const k = r * DOTS_N + c;
+        if (g.boxes[k] === -1 && boxEdges(r, c).every((e) => g.edges[e] !== -1)) {
+          g.boxes[k] = s;
+          g.scores[s]++;
+          closed++;
+        }
+      }
+    }
+    if (g.boxes.every((b) => b !== -1)) {
+      g.over = true;
+      g.winner = g.scores[0] === g.scores[1] ? 'draw' : g.scores[0] > g.scores[1] ? 0 : 1;
+    } else if (!closed) {
+      g.turn = other(s);
+    }
+    return true;
+  },
+  view(g, s) {
+    return { you: s, n: DOTS_N, edges: g.edges, boxes: g.boxes, turn: g.turn, last: g.last, scores: g.scores, over: g.over, winner: g.winner };
+  }
+};
+
+/* ---- Draw and guess (co-op, roles swap every round) ---- */
+const DRAW_ROUNDS = 4;
+const DRAW_MS = 60000;
+const DRAW_MAX_POINTS = 4000;
+const STROKE_RE = /^(\d{1,3},\d{1,3};){1,60}$/;
+GAMES.draw = {
+  init(g, now = Date.now()) {
+    g.words = shuffle(DRAW_WORDS);
+    g.round = 0;
+    g.team = 0;
+    g.over = false;
+    if (g.starter === undefined) g.starter = rand(2);
+    else g.starter = other(g.starter);
+    GAMES.draw.startRound(g, now);
+  },
+  startRound(g, now) {
+    g.round++;
+    g.drawer = (g.starter + g.round - 1) % 2;
+    g.word = g.words[g.round - 1];
+    g.options = shuffle([g.word, ...shuffle(g.words.filter((w) => w !== g.word)).slice(0, 5)]);
+    g.strokes = [];
+    g.points = 0;
+    g.tried = [];
+    g.phase = 'draw';
+    g.solved = false;
+    g.gain = 0;
+    startTurn(g, now, DRAW_MS);
+  },
+  reveal(g, solved, now) {
+    g.phase = 'reveal';
+    g.solved = solved;
+    g.gain = solved ? 10 + Math.ceil(Math.max(0, g.deadline - now) / 6000) - g.tried.length * 3 : 0;
+    g.team += g.gain;
+    g.seq++;
+    g.delays.push({ ms: 3500, a: { t: 'next', i: g.round } });
+  },
+  act(g, s, a, now) {
+    if (a.t === 'again') {
+      if (!g.over) return false;
+      GAMES.draw.init(g, now);
+      return true;
+    }
+    if (a.t === 'next' && s === -1) {
+      if (a.i !== g.round || g.phase !== 'reveal' || g.over) return false;
+      if (g.round >= DRAW_ROUNDS) g.over = true;
+      else GAMES.draw.startRound(g, now);
+      return true;
+    }
+    if (g.over || g.phase !== 'draw') return false;
+    if (a.t === 'timeout' && s === -1) {
+      if (a.i !== g.seq) return false;
+      GAMES.draw.reveal(g, false, now);
+      return true;
+    }
+    if (a.t === 'ink' && s === g.drawer) {
+      if (typeof a.p !== 'string' || !STROKE_RE.test(a.p)) return false;
+      const pts = a.p.slice(0, -1).split(';').map((xy) => xy.split(',').map(Number));
+      if (g.points + pts.length > DRAW_MAX_POINTS) return false;
+      g.points += pts.length;
+      const stroke = { start: a.c === 1, pts };
+      g.strokes.push(stroke);
+      g.patch = { to: other(s), data: { round: g.round, stroke } }; // only the guesser needs the new line
+      return true;
+    }
+    if (a.t === 'clear' && s === g.drawer) {
+      g.strokes = [];
+      g.points = 0;
+      return true;
+    }
+    if (a.t === 'guess' && s !== g.drawer) {
+      if (!Number.isInteger(a.i) || a.i < 0 || a.i >= g.options.length || g.tried.includes(a.i)) return false;
+      if (g.options[a.i] === g.word) {
+        GAMES.draw.reveal(g, true, now);
+      } else {
+        g.tried.push(a.i);
+        if (g.tried.length >= 3) GAMES.draw.reveal(g, false, now);
+      }
       return true;
     }
     return false;
   },
-  view(g, s) {
-    const winner = g.over ? (g.scores[0] === g.scores[1] ? 'draw' : g.scores[0] > g.scores[1] ? 0 : 1) : null;
-    return { you: s, phase: g.phase, round: g.round, total: REACTION_ROUNDS, res: g.res, scores: g.scores, over: g.over, winner };
+  view(g, s, now) {
+    const drawing = s === g.drawer;
+    const shown = g.phase === 'reveal' || g.over;
+    return {
+      you: s,
+      round: g.round,
+      total: DRAW_ROUNDS,
+      match: g.starter,
+      phase: g.phase,
+      drawer: drawing,
+      word: drawing || shown ? g.word : null,
+      options: drawing ? null : g.options,
+      tried: g.tried,
+      solved: g.solved,
+      gain: g.gain,
+      team: g.team,
+      strokes: g.strokes,
+      over: g.over,
+      left: g.phase === 'draw' ? Math.max(0, g.deadline - now) : 0,
+      limit: DRAW_MS
+    };
   }
 };
 

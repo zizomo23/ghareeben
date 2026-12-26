@@ -13,20 +13,21 @@
     xo: { icon: '❌⭕', name: 'إكس أو', desc: 'اللعبة الكلاسيكية' },
     c4: { icon: '🔴🟡', name: '4 في صف', desc: 'وصّل 4 قبل خصمك' },
     memory: { icon: '🧠', name: 'لعبة الذاكرة', desc: 'دوّر على الأزواج' },
+    draw: { icon: '🎨', name: 'ارسم وخمّن', desc: 'واحد يرسم والتاني يخمّن' },
+    tug: { icon: '🪢', name: 'شد الحبل', desc: 'دوس بأسرع ما عندك' },
+    dots: { icon: '🟩', name: 'النقط والمربعات', desc: 'اقفل مربعات أكتر' },
     rps: { icon: '✊✋✌️', name: 'حجر ورقة مقص', desc: 'اختيار سري والنتيجة للاتنين' },
     trivia: { icon: '🏆', name: 'سباق المعلومات', desc: '10 أسئلة، الأسرع بياخد نقط أكتر' },
-    number: { icon: '🔢', name: 'خمّن الرقم', desc: 'رقم من 1 لـ 100' },
-    hangman: { icon: '🔤', name: 'المشنقة', desc: 'كملوا الكلمة سوا' },
+    number: { icon: '🔢', name: 'خمّن الرقم', desc: 'رقم من 1 لـ 100، 3 جولات' },
     reaction: { icon: '⚡', name: 'اضغط بسرعة', desc: 'مين أسرع إصبع؟' },
     wyr: { icon: '🤔', name: 'هتختار إيه؟', desc: 'اختاروا وشوفوا هتتفقوا ولا لأ' },
     compat: { icon: '💞', name: 'اختبار التوافق', desc: '8 أسئلة وتعرفوا نسبتكم' },
     tod: { icon: '🔥', name: 'صراحة وتحدي', desc: 'أسئلة وتحديات ممتعة' }
   };
-  const ORDER = ['xo', 'c4', 'memory', 'rps', 'trivia', 'number', 'hangman', 'reaction', 'wyr', 'compat', 'tod'];
-  const AR_KEYS = Array.from('ابتثجحخدذرزسشصضطظعغفقكلمنهوية');
+  const ORDER = ['draw', 'tug', 'xo', 'c4', 'dots', 'memory', 'number', 'reaction', 'rps', 'trivia', 'wyr', 'compat', 'tod'];
 
   /** idle | pending (I invited) | invited (I was invited) | active */
-  const G = { phase: 'idle', type: null, view: null, minimized: false, prevTurn: null, draft: '' };
+  const G = { phase: 'idle', type: null, view: null, minimized: false, prevTurn: null, draft: '', goShown: 0, goKey: '', ui: null };
 
   /* ------------------------------------------------------------ helpers */
 
@@ -67,6 +68,20 @@
   function againButton(label = '🔁 العب تاني') {
     return button(label, 'g-btn primary', () => act({ t: 'again' }));
   }
+
+  /** countdown bar that stays correct when the game is redrawn in the middle of a turn */
+  function timerBar(left, limit) {
+    const bar = el('div', 'g-timer');
+    const fill = el('i');
+    fill.style.animationDuration = `${limit}ms`;
+    fill.style.animationDelay = `-${Math.max(0, limit - left)}ms`;
+    bar.append(fill);
+    return bar;
+  }
+
+  const buzz = (pattern) => {
+    if (navigator.vibrate) navigator.vibrate(pattern);
+  };
 
   /* ------------------------------------------------------------ renderers */
 
@@ -145,8 +160,8 @@
 
   R.memory = (v, body) => {
     body.append(scoreBar(v));
-    const locked = v.st.filter((s) => s === 1).length >= 2;
-    const grid = el('div', 'mem-grid');
+    if (!v.over && !v.locked) body.append(timerBar(v.left, v.limit));
+    const grid = el('div', 'mem-grid mem-16');
     v.cards.forEach((face, i) => {
       const b = el('button', 'mem-card');
       b.type = 'button';
@@ -157,122 +172,88 @@
         b.classList.add('up');
         if (v.st[i] === 2) b.classList.add(v.owner[i] === v.you ? 'mine' : 'theirs');
       }
-      b.disabled = v.over || v.turn !== v.you || v.st[i] !== 0 || locked;
+      b.disabled = v.over || v.turn !== v.you || v.st[i] !== 0 || v.locked;
       b.addEventListener('click', () => act({ t: 'flip', i }));
       grid.append(b);
     });
-    body.append(grid);
+    body.append(grid, el('div', 'g-hint', `الماتشات: أنت ${v.wins[v.you]} - ${v.wins[1 - v.you]} ${partner()} • الزوج الصح بيديك دور كمان`));
     if (v.over) body.append(againButton());
-    return v.over ? resultLine(v, v.winner) : v.turn === v.you ? 'دورك.. اقلب كارتين' : `دور ${partner()}`;
+    if (v.over) return resultLine(v, v.winner);
+    if (v.locked) return 'مش زي بعض ❌';
+    const combo = v.streak > 1 ? ` 🔥 ×${v.streak}` : '';
+    return v.turn === v.you ? `دورك.. اقلب كارتين${combo}` : `دور ${partner()}${combo}`;
   };
 
   R.number = (v, body) => {
     body.append(scoreBar(v));
-    body.append(el('div', 'num-range', v.over ? `الرقم كان ${v.secret} 🎯` : `الرقم بين ${v.lo} و ${v.hi}`));
-    if (!v.over) {
-      const row = el('div', 'num-row');
-      const input = el('input', 'num-input');
-      input.type = 'number';
-      input.inputMode = 'numeric';
-      input.min = '1';
-      input.max = '100';
-      input.placeholder = '؟';
-      input.value = G.draft;
-      input.disabled = v.turn !== v.you;
-      input.addEventListener('input', () => {
-        G.draft = input.value;
-      });
-      const send = () => {
-        const n = Number(input.value);
-        if (!Number.isInteger(n) || n < 1 || n > 100) return;
-        G.draft = '';
-        act({ t: 'guess', n });
-      };
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          send();
-        }
-      });
-      const go = button('خمّن', 'g-btn primary', send);
-      go.disabled = v.turn !== v.you;
-      row.append(input, go);
-      body.append(row);
+    const myTurn = v.roundWinner === null && v.turn === v.you;
+    body.append(el('div', 'g-hint', `الجولة ${v.round} • أول واحد يكسب جولتين`));
+    if (v.roundWinner === null) body.append(timerBar(v.left, v.limit));
+    body.append(el('div', 'num-range', v.roundWinner !== null ? `الرقم كان ${v.secret} 🎯` : `الرقم بين ${v.lo} و ${v.hi}`));
+    // the part of 1..100 that is still possible
+    const track = el('div', 'num-track');
+    const zone = el('i');
+    zone.style.right = `${v.lo - 1}%`;
+    zone.style.width = `${Math.max(1, v.hi - v.lo + 1)}%`;
+    track.append(zone);
+    body.append(track);
+
+    const last = v.hist[v.hist.length - 1];
+    if (last && v.roundWinner === null) {
+      const heat = { hot: '🔥 سخن جداً', warm: '🌤️ قريب', cold: '❄️ بعيد' }[last.heat];
+      body.append(el('div', `num-last ${last.heat}`, `${last.s === v.you ? 'أنت' : partner()}: ${last.n} — ${heat} ${last.h === 'up' ? '⬆️ أعلى' : '⬇️ أقل'}`));
     }
+
+    // own keypad: no phone keyboard covering the game, no Arabic-digit problems
+    if (myTurn) {
+      const shown = el('div', 'num-input', G.draft || '؟');
+      const keys = el('div', 'num-keys');
+      const go = button('خمّن', 'g-btn primary', () => {
+        const n = Number(G.draft);
+        if (!G.draft || n < v.lo || n > v.hi) return;
+        G.draft = '';
+        go.disabled = true;
+        act({ t: 'guess', n });
+      });
+      const paint = () => {
+        const n = Number(G.draft);
+        shown.textContent = G.draft || '؟';
+        const bad = Boolean(G.draft) && (n < v.lo || n > v.hi);
+        shown.classList.toggle('bad', bad);
+        go.disabled = !G.draft || bad;
+      };
+      ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0'].forEach((k) => {
+        keys.append(
+          button(k, 'num-key', () => {
+            if (k === '⌫') G.draft = G.draft.slice(0, -1);
+            else if (Number(G.draft + k) >= 1 && Number(G.draft + k) <= 100) G.draft += k;
+            paint();
+          })
+        );
+      });
+      keys.append(go);
+      body.append(shown, keys);
+      paint();
+    } else {
+      G.draft = '';
+    }
+
     const hist = el('div', 'num-hist');
     v.hist
       .slice(-6)
       .reverse()
       .forEach((h) => {
         const who = h.s === v.you ? 'أنت' : partner();
-        const hint = h.h === 'up' ? '⬆️ أعلى' : h.h === 'down' ? '⬇️ أقل' : '🎯 صح!';
+        const hint = h.h === 'up' ? '⬆️' : h.h === 'down' ? '⬇️' : '🎯';
         hist.append(el('span', `num-chip ${h.h}`, `${who}: ${h.n} ${hint}`));
       });
     body.append(hist);
-    if (v.over) body.append(againButton());
-    return v.over ? resultLine(v, v.winner) : v.turn === v.you ? 'دورك.. خمّن' : `دور ${partner()}`;
-  };
-
-  function gallows(wrong) {
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 120 120');
-    svg.setAttribute('class', 'hang-svg');
-    const parts = [
-      ['line', { x1: 10, y1: 112, x2: 70, y2: 112 }],
-      ['line', { x1: 25, y1: 112, x2: 25, y2: 10 }],
-      ['line', { x1: 25, y1: 10, x2: 85, y2: 10 }],
-      ['line', { x1: 85, y1: 10, x2: 85, y2: 26 }]
-    ];
-    const body = [
-      ['circle', { cx: 85, cy: 36, r: 10 }],
-      ['line', { x1: 85, y1: 46, x2: 85, y2: 78 }],
-      ['line', { x1: 85, y1: 54, x2: 70, y2: 68 }],
-      ['line', { x1: 85, y1: 54, x2: 100, y2: 68 }],
-      ['line', { x1: 85, y1: 78, x2: 72, y2: 98 }],
-      ['line', { x1: 85, y1: 78, x2: 98, y2: 98 }]
-    ];
-    const draw = ([tag, attrs]) => {
-      const node = document.createElementNS(ns, tag);
-      Object.entries(attrs).forEach(([k, val]) => node.setAttribute(k, String(val)));
-      node.setAttribute('fill', 'none');
-      node.setAttribute('stroke', 'currentColor');
-      node.setAttribute('stroke-width', '4');
-      node.setAttribute('stroke-linecap', 'round');
-      svg.append(node);
-    };
-    parts.forEach(draw);
-    body.slice(0, Math.min(wrong, 6)).forEach(draw);
-    return svg;
-  }
-
-  R.hangman = (v, body) => {
-    body.append(scoreBar(v));
-    const top = el('div', 'hang-top');
-    const side = el('div', 'hang-side');
-    side.append(el('span', 'hang-cat', `التصنيف: ${v.cat}`), el('span', 'hang-lives', '❤️'.repeat(Math.max(0, v.lives)) + '🖤'.repeat(Math.max(0, 6 - v.lives))));
-    top.append(gallows(v.wrong.length), side);
-    body.append(top);
-    const word = el('div', 'hang-word');
-    v.mask.forEach((ch) => word.append(el('span', `hang-l${ch ? ' on' : ''}`, ch || '')));
-    body.append(word);
-    const keys = el('div', 'hang-keys');
-    AR_KEYS.forEach((k) => {
-      const b = el('button', 'hang-k', k);
-      b.type = 'button';
-      const used = v.guessed.includes(k);
-      if (used) b.classList.add(v.wrong.includes(k) ? 'bad' : 'good');
-      b.disabled = used || v.over || v.turn !== v.you;
-      b.addEventListener('click', () => act({ t: 'letter', l: k }));
-      keys.append(b);
-    });
-    body.append(keys);
     if (v.over) {
-      const answer = v.mask.join('');
-      body.append(el('div', 'g-hint', v.won ? `الكلمة: ${answer}` : `الكلمة كانت: ${answer}`), againButton());
-      return v.won ? '🎉 أنقذتوا الرجل!' : '😢 خلصت المحاولات';
+      body.append(againButton());
+      return resultLine(v, v.winner);
     }
-    return v.turn === v.you ? 'دورك.. اختار حرف' : `دور ${partner()}`;
+    if (v.roundWinner !== null) return v.roundWinner === v.you ? '🎯 كسبت الجولة!' : `${partner()} كسب الجولة`;
+    return myTurn ? 'دورك.. خمّن' : `دور ${partner()}`;
   };
 
   R.wyr = (v, body) => {
@@ -379,28 +360,254 @@
 
   R.reaction = (v, body) => {
     body.append(scoreBar(v));
-    const pad = el('button', `react-pad ${v.phase}`);
+    const key = `${v.round}`;
+    if (v.phase === 'wait') G.goKey = '';
+    if (v.phase === 'go' && G.goKey !== key) {
+      // start measuring when the green colour is really on this screen
+      G.goKey = key;
+      G.goShown = 0;
+      requestAnimationFrame(() => {
+        G.goShown = performance.now();
+      });
+      buzz(40);
+    }
+    const pressed = v.phase === 'go' && v.mine !== null;
+    const pad = el('button', `react-pad ${pressed ? 'result' : v.phase}`);
     pad.type = 'button';
+    const time = (ms) => (ms === null ? 'مضغطش' : `${ms}ms`);
     let label = '';
+    let detail = '';
     if (v.phase === 'wait') label = 'استنى... 🔴';
-    else if (v.phase === 'go') label = 'اضغط دلوقتي! 🟢';
+    else if (v.phase === 'go') label = pressed ? `⏱️ ${v.mine}ms` : 'اضغط دلوقتي! 🟢';
     else if (v.phase === 'result' && v.res) {
-      if (v.res.falseStart !== undefined) {
-        label = v.res.falseStart === v.you ? 'ضغطت بدري! ❌' : `${partner()} ضغط بدري ❌`;
+      const { winner, falseStart, ms } = v.res;
+      if (falseStart !== undefined && falseStart !== null) {
+        label = falseStart === v.you ? 'ضغطت بدري! ❌' : `${partner()} ضغط بدري ❌`;
       } else {
-        label = v.res.winner === v.you ? `أسرع! ⚡ ${v.res.ms}ms` : `${partner()} أسرع (${v.res.ms}ms)`;
+        label = winner === 'none' ? 'ولا حد 😅' : winner === v.you ? 'أسرع! ⚡' : `${partner()} أسرع`;
+        detail = `أنت: ${time(ms[v.you])}  •  ${partner()}: ${time(ms[1 - v.you])}`;
       }
     } else if (v.over) label = v.winner === 'draw' ? 'تعادل 🤝' : v.winner === v.you ? '🏆 فزت!' : `🏆 ${partner()} فاز`;
     pad.textContent = label;
-    pad.disabled = v.phase === 'result' || v.over;
+    pad.disabled = v.phase === 'result' || v.over || pressed;
     pad.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      act({ t: 'press' });
+      if (v.phase === 'wait') act({ t: 'press' });
+      else act({ t: 'press', n: G.goShown ? Math.round(performance.now() - G.goShown) : 80 });
+      pad.disabled = true;
+      buzz(20);
     });
-    body.append(pad, el('div', 'g-hint', `الجولة ${Math.min(v.round, v.total)} من ${v.total} • اضغط أول ما يتحول للأخضر، ولو ضغطت قبلها بتخسر الجولة`));
+    body.append(pad);
+    if (detail) body.append(el('div', 'num-range', detail));
+    if (v.over && v.best[v.you] !== null) body.append(el('div', 'g-hint', `أحسن وقت ليك: ${v.best[v.you]}ms`));
+    body.append(el('div', 'g-hint', `الجولة ${Math.min(v.round, v.total)} من ${v.total} • اضغط أول ما يتحول للأخضر، ولو ضغطت قبلها بتخسر الجولة`));
     if (v.over) body.append(againButton());
-    return v.over ? 'انتهت الجولات' : v.phase === 'wait' ? 'جهز صباعك..' : v.phase === 'go' ? 'دلوقتي!' : 'نتيجة الجولة';
+    if (v.over) return 'انتهت الجولات';
+    if (v.phase === 'go') return pressed ? `مستنيين ${partner()}..` : v.partnerPressed ? `${partner()} ضغط!` : 'دلوقتي!';
+    return v.phase === 'wait' ? 'جهز صباعك..' : 'نتيجة الجولة';
   };
+
+  R.tug = (v, body) => {
+    // built once per match: redrawing the button while tapping would swallow taps
+    const key = `tug-${v.match}-${v.phase}`;
+    if (!G.ui || G.ui.key !== key || !body.contains(G.ui.root)) {
+      body.innerHTML = '';
+      const root = el('div', 'tug');
+      const score = el('div');
+      const rope = el('div', 'tug-rope');
+      const knot = el('span', 'tug-knot', '🪢');
+      rope.append(el('span', 'tug-side me', 'أنت'), knot, el('span', 'tug-side them', partner()));
+      const counts = el('div', 'num-range');
+      root.append(score, rope, counts);
+      const ui = { key, root, score, knot, counts, pending: 0, timer: null };
+      if (v.phase !== 'over') {
+        root.append(timerBar(v.left, v.phase === 'ready' ? 3000 : v.limit));
+        const pad = el('button', `react-pad ${v.phase === 'go' ? 'go' : 'wait'}`, v.phase === 'go' ? 'دوس بسرعة! 💪' : 'جهّز صباعك...');
+        pad.type = 'button';
+        pad.disabled = v.phase !== 'go';
+        pad.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          ui.pending++;
+          buzz(8);
+        });
+        root.append(pad);
+        if (v.phase === 'go') {
+          // taps are sent in small batches so the server is not flooded
+          ui.timer = setInterval(() => {
+            if (!root.isConnected) return clearInterval(ui.timer);
+            if (!ui.pending) return;
+            act({ t: 'pull', n: Math.min(ui.pending, 8) });
+            ui.pending = 0;
+          }, 300);
+        }
+      } else {
+        root.append(againButton());
+      }
+      root.append(el('div', 'g-hint', `اسحب العقدة ناحيتك: فرق ${v.goal} دوسة يكسّبك على طول`));
+      stopUi();
+      G.ui = ui;
+      body.append(root);
+    }
+    const lead = v.taps[v.you] - v.taps[1 - v.you];
+    G.ui.score.replaceChildren(scoreBar(v));
+    // RTL: "me" is on the right side
+    G.ui.knot.style.right = `${50 - Math.max(-1, Math.min(1, lead / v.goal)) * 42}%`;
+    G.ui.counts.textContent = `${v.taps[v.you]}  ×  ${v.taps[1 - v.you]}`;
+    if (v.over) return resultLine(v, v.winner);
+    return v.phase === 'ready' ? 'استعد...' : lead > 0 ? 'أنت متقدم 💪' : lead < 0 ? `${partner()} متقدم!` : 'متعادلين';
+  };
+  R.tug.keep = true;
+
+  R.dots = (v, body) => {
+    body.append(scoreBar(v));
+    const grid = el('div', 'dots-grid');
+    const size = v.n * 2 + 1;
+    const hCount = (v.n + 1) * v.n;
+    const who = (s) => (s === v.you ? 'me' : 'them');
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        if (r % 2 === 0 && c % 2 === 0) {
+          grid.append(el('span', 'dots-dot'));
+        } else if (r % 2 === 1 && c % 2 === 1) {
+          const owner = v.boxes[((r - 1) / 2) * v.n + (c - 1) / 2];
+          grid.append(el('span', `dots-box ${owner === -1 ? '' : who(owner)}`, owner === -1 ? '' : owner === v.you ? '✓' : '✕'));
+        } else {
+          const horizontal = r % 2 === 0;
+          const i = horizontal ? (r / 2) * v.n + (c - 1) / 2 : hCount + ((r - 1) / 2) * (v.n + 1) + c / 2;
+          const owner = v.edges[i];
+          const b = el('button', `dots-edge ${horizontal ? 'h' : 'v'} ${owner === -1 ? '' : who(owner)}${i === v.last ? ' last' : ''}`);
+          b.type = 'button';
+          b.setAttribute('aria-label', 'خط');
+          b.disabled = v.over || v.turn !== v.you || owner !== -1;
+          b.addEventListener('click', () => act({ t: 'line', i }));
+          grid.append(b);
+        }
+      }
+    }
+    body.append(grid, el('div', 'g-hint', 'ارسم خط بين نقطتين.. اللي يقفل المربع ياخده ويلعب تاني'));
+    if (v.over) body.append(againButton());
+    return v.over ? resultLine(v, v.winner) : v.turn === v.you ? 'دورك.. ارسم خط' : `دور ${partner()}`;
+  };
+
+  /* ---- draw and guess ---- */
+  function paintStroke(ui, stroke) {
+    const { ctx } = ui;
+    ctx.beginPath();
+    const from = !stroke.start && ui.last ? ui.last : stroke.pts[0];
+    ctx.moveTo(from[0], from[1]);
+    stroke.pts.forEach(([x, y]) => ctx.lineTo(x, y));
+    ctx.stroke();
+    ui.last = stroke.pts[stroke.pts.length - 1];
+  }
+
+  function paintAll(ui, strokes) {
+    ui.ctx.clearRect(0, 0, 1000, 1000);
+    ui.last = null;
+    strokes.forEach((s) => paintStroke(ui, s));
+  }
+
+  function makeCanvas(ui, drawer) {
+    const canvas = el('canvas', `draw-canvas${drawer ? ' mine' : ''}`);
+    canvas.width = 1000;
+    canvas.height = 1000;
+    const ctx = canvas.getContext('2d');
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#0f172a';
+    ui.ctx = ctx;
+    if (!drawer) return canvas;
+
+    let down = false;
+    let buffer = [];
+    let newStroke = false;
+    const point = (e) => {
+      const r = canvas.getBoundingClientRect();
+      const clamp = (n) => Math.max(0, Math.min(999, Math.round(n)));
+      return [clamp(((e.clientX - r.left) / r.width) * 1000), clamp(((e.clientY - r.top) / r.height) * 1000)];
+    };
+    ui.flush = () => {
+      if (!buffer.length) return;
+      // at most 60 points per message
+      const step = Math.ceil(buffer.length / 59);
+      const pts = buffer.filter((_, i) => i % step === 0 || i === buffer.length - 1);
+      act({ t: 'ink', c: newStroke ? 1 : 0, p: pts.map((p) => `${p[0]},${p[1]};`).join('') });
+      newStroke = false;
+      buffer = [];
+    };
+    canvas.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      ui.flush();
+      down = true;
+      newStroke = true;
+      canvas.setPointerCapture(e.pointerId);
+      const p = point(e);
+      buffer.push(p);
+      paintStroke(ui, { start: true, pts: [p] });
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!down) return;
+      const p = point(e);
+      if (ui.last && Math.hypot(p[0] - ui.last[0], p[1] - ui.last[1]) < 8) return;
+      buffer.push(p);
+      paintStroke(ui, { start: false, pts: [p] });
+    });
+    const up = () => {
+      down = false;
+    };
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+    ui.timer = setInterval(() => {
+      if (!canvas.isConnected) return clearInterval(ui.timer);
+      ui.flush();
+    }, 300);
+    return canvas;
+  }
+
+  R.draw = (v, body) => {
+    const key = `draw-${v.match}-${v.round}`;
+    if (!G.ui || G.ui.key !== key || !body.contains(G.ui.root)) {
+      body.innerHTML = '';
+      stopUi();
+      const ui = { key, root: el('div', 'draw'), top: el('div', 'draw-top'), bottom: el('div', 'draw-bottom'), timer: null, ctx: null, last: null };
+      G.ui = ui;
+      ui.root.append(ui.top, makeCanvas(ui, v.drawer), ui.bottom);
+      paintAll(ui, v.strokes);
+      body.append(ui.root);
+    } else if (!v.drawer) {
+      paintAll(G.ui, v.strokes);
+    }
+    const ui = G.ui;
+    ui.top.replaceChildren(el('div', 'g-hint', `الجولة ${v.round} من ${v.total} • نقط الفريق: ${v.team}`));
+    if (v.phase === 'draw') ui.top.append(timerBar(v.left, v.limit));
+    if (v.drawer && v.phase === 'draw') ui.top.append(el('div', 'draw-word', `ارسم: ${v.word}`));
+    ui.bottom.replaceChildren();
+
+    if (v.phase === 'reveal' || v.over) {
+      ui.bottom.append(el('div', `wyr-verdict ${v.solved ? 'same' : 'diff'}`, v.solved ? `صح! ${v.word} (+${v.gain})` : `الكلمة كانت: ${v.word}`));
+      if (v.over) ui.bottom.append(againButton());
+      return v.over ? `خلصنا! جمعتوا ${v.team} نقطة 🎉` : v.solved ? '🎉 إجابة صح' : 'معلش 😅';
+    }
+    if (v.drawer) {
+      ui.bottom.append(
+        button('🧽 امسح', 'g-btn', () => {
+          paintAll(ui, []);
+          act({ t: 'clear' });
+        })
+      );
+      return v.tried.length ? `${partner()} بيجرب (${v.tried.length} غلط)` : `${partner()} بيخمّن..`;
+    }
+    const opts = el('div', 'cmp-opts draw-opts');
+    v.options.forEach((text, i) => {
+      // the emoji is left out so the picture still has to be recognised
+      const b = button(text.slice(text.indexOf(' ') + 1), `cmp-opt${v.tried.includes(i) ? ' wrong' : ''}`, () => act({ t: 'guess', i }));
+      b.disabled = v.tried.includes(i);
+      opts.append(b);
+    });
+    ui.bottom.append(opts);
+    return `خمّن الرسمة (${3 - v.tried.length} محاولات)`;
+  };
+  R.draw.keep = true;
 
   R.tod = (v, body) => {
     body.append(el('div', 'g-hint', `تحديات اتعملت: ${v.done}`));
@@ -430,6 +637,11 @@
 
   /* ------------------------------------------------------------ stage / hub UI */
 
+  function stopUi() {
+    if (G.ui) clearInterval(G.ui.timer);
+    G.ui = null;
+  }
+
   let exitTimer = null;
 
   function buildStageShell() {
@@ -445,7 +657,7 @@
     });
     minBtn.id = 'gs-min';
     minBtn.setAttribute('aria-label', 'تصغير أو تكبير اللعبة');
-    const exitBtn = button('خروج', 'gs-btn exit', () => {
+    const exitBtn = button('إنهاء اللعبة', 'gs-btn exit', () => {
       if (exitBtn.classList.contains('confirm')) {
         clearTimeout(exitTimer);
         S.send({ type: 'game_exit' });
@@ -455,7 +667,7 @@
       exitBtn.textContent = 'متأكد؟';
       exitTimer = setTimeout(() => {
         exitBtn.classList.remove('confirm');
-        exitBtn.textContent = 'خروج';
+        exitBtn.textContent = 'إنهاء اللعبة';
       }, 2500);
     });
     head.append(title, status, minBtn, exitBtn);
@@ -475,7 +687,7 @@
     if (G.phase !== 'active' || !G.view || !R[G.type]) return;
     if (!$('gs-body')) buildStageShell();
     const body = $('gs-body');
-    body.innerHTML = '';
+    if (!R[G.type].keep) body.innerHTML = '';
     const status = R[G.type](G.view, body);
     const st = $('gs-status');
     if (st) st.textContent = status || '';
@@ -517,6 +729,7 @@
 
   function hardReset() {
     clearTimeout(exitTimer);
+    stopUi();
     G.phase = 'idle';
     G.type = null;
     G.view = null;
@@ -586,6 +799,8 @@
     G.minimized = false;
     G.prevTurn = null;
     G.draft = '';
+    G.goKey = '';
+    stopUi();
     buildStageShell();
     renderGame();
     S.system(`بدأت لعبة ${gameName(d.game)} 🎉`);
@@ -596,6 +811,13 @@
     if (G.phase !== 'active' || d.game !== G.type) return;
     G.view = d.view;
     renderGame();
+  });
+
+  // only the new line of a drawing is sent, no need to redraw the whole game
+  S.on('game_patch', (d) => {
+    if (G.phase !== 'active' || d.game !== 'draw' || !G.ui || !G.view || d.patch.round !== G.view.round) return;
+    G.view.strokes.push(d.patch.stroke);
+    paintStroke(G.ui, d.patch.stroke);
   });
 
   S.on('game_declined', () => {
@@ -619,5 +841,5 @@
     S.system(d.by === 'partner' ? `${partner()} خرج من اللعبة.` : 'خرجت من اللعبة.');
   });
 
-  ['matched', 'partner_left', 'chat_ended', 'reported'].forEach((t) => S.on(t, hardReset));
+  ['matched', 'partner_left', 'chat_ended', 'reported', 'searching', 'socket_closed'].forEach((t) => S.on(t, hardReset));
 })();
