@@ -225,14 +225,18 @@ function allow(state, key, max, windowMs) {
 }
 
 function sanitizeArena(data) {
+  // "I received update n" — the sender waits for this before sending more
+  if (Number.isInteger(data.ack)) return { ack: data.ack };
   const num = (v) => (Number.isFinite(v) ? Math.max(-50, Math.min(850, Math.round(v))) : null);
   const x = num(data.x);
   const y = num(data.y);
-  if (x === null || y === null) return null;
-  const out = { x, y, f: data.f === -1 ? -1 : 1 };
-  const b = data.shot;
-  if (b && Number.isInteger(b.i) && num(b.x) !== null && num(b.y) !== null) {
-    out.shot = { i: b.i, x: num(b.x), y: num(b.y), d: b.d === -1 ? -1 : 1 };
+  if (x === null || y === null || !Number.isInteger(data.n)) return null;
+  const out = { n: data.n, x, y, f: data.f === -1 ? -1 : 1, m: data.m === 1 || data.m === -1 ? data.m : 0 };
+  if (Array.isArray(data.shots)) {
+    out.shots = data.shots
+      .slice(0, 4)
+      .filter((b) => b && Number.isInteger(b.i) && num(b.x) !== null && num(b.y) !== null)
+      .map((b) => ({ i: b.i, x: num(b.x), y: num(b.y), d: b.d === -1 ? -1 : 1 }));
   }
   return out;
 }
@@ -649,10 +653,12 @@ wss.on('connection', (ws, req) => {
     // live movement in the arena game: frequent and tiny, so it has its own limit
     if (data.type === 'arena') {
       const game = state.pair && state.pair.game;
-      if (!game || game.type !== 'arena' || game.status !== 'active' || !allow(state, 'arena', 200, 10000)) return;
+      if (!game || game.type !== 'arena' || game.status !== 'active' || !allow(state, 'arena', 400, 10000)) return;
       const slot = game.players.indexOf(ws);
       const move = sanitizeArena(data);
-      if (slot !== -1 && move) sendJson(game.players[1 - slot], { type: 'arena', ...move });
+      const peer = slot === -1 ? null : game.players[1 - slot];
+      // never pile old positions on a connection that is already behind
+      if (peer && move && peer.bufferedAmount < 8192) sendJson(peer, { type: 'arena', ...move });
       return;
     }
 

@@ -15,6 +15,8 @@
     memory: { icon: '🧠', name: 'لعبة الذاكرة', desc: 'دوّر على الأزواج' },
     draw: { icon: '🎨', name: 'ارسم وخمّن', desc: 'واحد يرسم والتاني يخمّن' },
     tug: { icon: '🪢', name: 'شد الحبل', desc: 'دوس بأسرع ما عندك' },
+    tanks: { icon: '💥', name: 'حرب الدبابات', desc: 'ظبّط الزاوية والقوة واقصف' },
+    race: { icon: '🏎️', name: 'سباق العربيات', desc: 'اهرب من الزحمة ولم النجوم' },
     arena: { icon: '🔫', name: 'مبارزة أكشن', desc: 'اجري ونط واضرب' },
     ships: { icon: '🚢', name: 'حرب السفن', desc: 'غرّق أسطوله الأول' },
     mines: { icon: '💣', name: 'صيد الألغام', desc: 'اللي يلاقي ألغام أكتر يكسب' },
@@ -29,7 +31,7 @@
     compat: { icon: '💞', name: 'اختبار التوافق', desc: '8 أسئلة وتعرفوا نسبتكم' },
     tod: { icon: '🔥', name: 'صراحة وتحدي', desc: 'أسئلة وتحديات ممتعة' }
   };
-  const ORDER = ['arena', 'ships', 'mines', 'mole', 'chain', 'draw', 'tug', 'xo', 'c4', 'dots', 'memory', 'number', 'reaction', 'rps', 'trivia', 'wyr', 'compat', 'tod'];
+  const ORDER = ['arena', 'tanks', 'race', 'ships', 'mines', 'mole', 'chain', 'draw', 'tug', 'xo', 'c4', 'dots', 'memory', 'number', 'reaction', 'rps', 'trivia', 'wyr', 'compat', 'tod'];
 
   /** idle | pending (I invited) | invited (I was invited) | active */
   const G = { phase: 'idle', type: null, view: null, minimized: false, prevTurn: null, draft: '', goShown: 0, goKey: '', ui: null };
@@ -853,6 +855,12 @@
     ui.held[name] = e.type === 'keydown';
   }
   document.addEventListener('keydown', onArenaKey);
+  document.addEventListener('keydown', (e) => {
+    const d = { ArrowLeft: -1, ArrowRight: 1 }[e.code];
+    if (!d || G.type !== 'race' || G.minimized || !G.ui || !G.ui.steer || typing(e.target)) return;
+    e.preventDefault();
+    G.ui.steer(d);
+  });
   document.addEventListener('keyup', onArenaKey);
 
   function drawFighter(ctx, p, color, label, time) {
@@ -886,33 +894,59 @@
     ctx.globalAlpha = 1;
   }
 
+  let arenaSeq = 0;
   function startArena(ui, v, canvas) {
     const ctx = canvas.getContext('2d');
     const spawn = (s) => ({ x: s === 0 ? 90 : 710, y: WORLD.floor, vy: 0, f: s === 0 ? 1 : -1, walking: false, hurtUntil: 0 });
-    const me = spawn(v.you);
+    const me = { ...spawn(v.you), move: 0 };
     const foe = spawn(1 - v.you);
-    const target = { x: foe.x, y: foe.y };
+    const target = { x: foe.x, y: foe.y, m: 0, at: 0 };
     const bullets = [];
     let nextShot = 0;
     let shotId = 0;
-    let lastSend = 0;
-    let sent = '';
     let last = performance.now();
     const name = partner().slice(0, 10);
 
-    const send = (shot) => {
-      const msg = { type: 'arena', x: Math.round(me.x), y: Math.round(me.y), f: me.f };
-      if (shot) msg.shot = shot;
+    // Only a few updates may be "on the road" at once. On a slow network we skip old positions
+    // instead of queueing them, so the delay can't keep growing.
+    const WINDOW = 4;
+    let acked = arenaSeq;
+    let sent = '';
+    let lastSend = 0;
+    let queued = []; // shots waiting for the next update
+    const sentAt = new Map();
+
+    const flush = (time) => {
+      queued = queued.filter((q) => time - q.born < 1200);
+      const state = `${Math.round(me.x)},${Math.round(me.y)},${me.f},${me.move}`;
+      if (state === sent && !queued.length) return;
+      if (time - lastSend < 60) return;
+      if (arenaSeq - acked >= WINDOW && time - lastSend < 2500) return;
+      const msg = { type: 'arena', n: ++arenaSeq, x: Math.round(me.x), y: Math.round(me.y), f: me.f, m: me.move };
+      if (queued.length) msg.shots = queued.splice(0, 4).map((q) => q.shot);
       S.send(msg);
-      sent = `${msg.x},${msg.y},${msg.f}`;
+      sent = state;
+      lastSend = time;
+      sentAt.set(arenaSeq, time);
     };
 
     ui.remote = (d) => {
+      const time = performance.now();
+      if (d.ack !== undefined) {
+        const t = sentAt.get(d.ack);
+        if (t !== undefined) ui.ping = Math.round(time - t);
+        sentAt.forEach((_, n) => n <= d.ack && sentAt.delete(n));
+        acked = Math.max(acked, d.ack);
+        return;
+      }
+      S.send({ type: 'arena', ack: d.n });
       target.x = d.x;
       target.y = d.y;
+      target.m = d.m;
+      target.at = time;
       foe.f = d.f;
-      if (d.shot && G.view.phase === 'go') {
-        bullets.push({ x: d.shot.x, y: d.shot.y, d: d.shot.d, i: d.shot.i, mine: false });
+      if (d.shots && G.view.phase === 'go') {
+        d.shots.forEach((b) => bullets.push({ x: b.x, y: b.y, d: b.d, i: b.i, mine: false }));
         S.tone(240, 0.05);
       }
     };
@@ -926,6 +960,7 @@
       // me
       const move = live ? (ui.held.right ? 1 : 0) - (ui.held.left ? 1 : 0) : 0;
       if (move) me.f = move;
+      me.move = move;
       me.walking = Boolean(move);
       me.x = Math.max(20, Math.min(WORLD.w - 20, me.x + move * 270 * dt));
       const standing = (me.y >= WORLD.floor || LEDGES.some((l) => me.y === l.y && me.x > l.x - 8 && me.x < l.x + l.w + 8)) && me.vy >= 0;
@@ -949,16 +984,15 @@
         nextShot = time + 450;
         const shot = { i: ++shotId, x: Math.round(me.x + 30 * me.f), y: Math.round(me.y - 34), d: me.f };
         bullets.push({ x: shot.x, y: shot.y, d: shot.d, i: shot.i, mine: true });
-        send(shot);
+        queued.push({ shot, born: time });
         S.tone(520, 0.05);
       }
-      if (live && time - lastSend > 100) {
-        lastSend = time;
-        if (sent !== `${Math.round(me.x)},${Math.round(me.y)},${me.f}`) send();
-      }
+      if (live) flush(time);
 
       // the other player, smoothed between updates
       const k = Math.min(1, dt * 16);
+      // keep walking the way they were going until the next update arrives
+      if (target.m && time - target.at < 350) target.x = Math.max(20, Math.min(WORLD.w - 20, target.x + target.m * 270 * dt));
       foe.walking = Math.abs(target.x - foe.x) > 3;
       foe.x += (target.x - foe.x) * k;
       foe.y += (target.y - foe.y) * k;
@@ -990,6 +1024,12 @@
       LEDGES.forEach((l) => ctx.fillRect(l.x, l.y, l.w, 14));
       drawFighter(ctx, me, '#22c55e', 'أنت', time);
       drawFighter(ctx, foe, '#f59e0b', name, time);
+      if (ui.ping !== undefined) {
+        ctx.fillStyle = ui.ping < 250 ? '#86efac' : ui.ping < 700 ? '#fde68a' : '#fca5a5';
+        ctx.font = 'bold 20px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`📶 ${ui.ping}ms`, 12, 28);
+      }
       bullets.forEach((b) => {
         ctx.fillStyle = b.mine ? '#bbf7d0' : '#fde68a';
         ctx.beginPath();
@@ -1053,6 +1093,256 @@
     return v.phase === 'ready' ? 'استعد... 3 ثواني' : 'اضرب ونط من الرصاص! 🔥';
   };
   R.arena.keep = true;
+
+  /* ---- tanks: artillery duel ---- */
+  function drawTanks(ctx, ui, v, ground, ball, boom) {
+    const sky = ctx.createLinearGradient(0, 0, 0, 450);
+    sky.addColorStop(0, '#0f172a');
+    sky.addColorStop(1, '#1e3a5f');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 800, 450);
+    ctx.fillStyle = '#4d7c0f';
+    ctx.beginPath();
+    ctx.moveTo(0, 450);
+    ground.forEach((y, i) => ctx.lineTo(i * 10, y));
+    ctx.lineTo(800, 450);
+    ctx.fill();
+    v.tanks.forEach((x, s) => {
+      const y = ground[Math.round(x / 10)];
+      const dir = s === 0 ? 1 : -1;
+      const mine = s === v.you;
+      const angle = ((mine ? ui.angle : 45) * Math.PI) / 180;
+      ctx.fillStyle = mine ? '#22c55e' : '#f59e0b';
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.fillRect(x - 22, y - 16, 44, 16);
+      ctx.beginPath();
+      ctx.arc(x, y - 16, 12, Math.PI, 0);
+      ctx.fill();
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 20);
+      ctx.lineTo(x + dir * Math.cos(angle) * 32, y - 20 - Math.sin(angle) * 32);
+      ctx.stroke();
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(mine ? 'أنت' : partner().slice(0, 10), x, y - 62);
+    });
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textAlign = 'center';
+    // world x grows to the right, so the arrow is literal
+    ctx.fillText(v.wind === 0 ? 'مفيش هوا' : `الهوا ${v.wind > 0 ? '→' : '←'} ${Math.abs(v.wind)}`, 400, 34);
+    if (ball) {
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath();
+      ctx.arc(ball[0], ball[1], 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (boom) {
+      ctx.fillStyle = `rgba(251, 146, 60, ${1 - boom.k})`;
+      ctx.beginPath();
+      ctx.arc(boom.x, boom.y, 15 + boom.k * 45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  R.tanks = (v, body) => {
+    const key = `tanks-${v.match}-${v.over}`;
+    if (!G.ui || G.ui.key !== key || !body.contains(G.ui.root)) {
+      const old = G.ui && G.type === 'tanks' && G.ui.match === v.match ? G.ui : null;
+      body.innerHTML = '';
+      stopUi();
+      const ui = {
+        key, match: v.match, root: el('div', 'tanks'), hud: el('div', 'arena-hud'), top: el('div', 'draw-top'), timer: null,
+        angle: old ? old.angle : 45, power: old ? old.power : 60,
+        shotId: old ? old.shotId : v.shot ? v.shot.id : 0, ground: old ? old.ground : v.ground, hp: old ? old.hp : v.hp, busy: false
+      };
+      G.ui = ui;
+      const canvas = el('canvas', 'arena-canvas');
+      canvas.width = 800;
+      canvas.height = 450;
+      ui.ctx = canvas.getContext('2d');
+      const controls = el('div', 'tank-controls');
+      const slider = (label, field, min, max) => {
+        const row = el('label', 'tank-row');
+        const value = el('b', '', String(ui[field]));
+        const input = el('input');
+        input.type = 'range';
+        input.min = String(min);
+        input.max = String(max);
+        input.value = String(ui[field]);
+        input.addEventListener('input', () => {
+          ui[field] = Number(input.value);
+          value.textContent = input.value;
+          if (!ui.busy) drawTanks(ui.ctx, ui, G.view, ui.ground);
+        });
+        row.append(el('span', '', label), input, value);
+        controls.append(row);
+      };
+      slider('الزاوية', 'angle', 10, 85);
+      slider('القوة', 'power', 30, 100);
+      ui.fire = button('💥 اضرب', 'g-btn primary', () => {
+        ui.fire.disabled = true;
+        act({ t: 'fire', i: ui.angle, n: ui.power });
+      });
+      ui.controls = controls;
+      controls.append(ui.fire);
+      ui.root.append(ui.hud, ui.top, canvas);
+      ui.root.append(v.over ? againButton() : controls);
+      body.append(ui.root);
+    }
+    const ui = G.ui;
+    const settle = () => {
+      const now = G.view;
+      ui.busy = false;
+      ui.ground = now.ground;
+      ui.hp = now.hp;
+      drawTanks(ui.ctx, ui, now, ui.ground);
+      paint(now);
+    };
+    const paint = (now) => {
+      ui.hud.replaceChildren(el('span', '', `أنت ❤️ ${ui.hp[now.you]}`), el('span', '', `${partner().slice(0, 10)} ❤️ ${ui.hp[1 - now.you]}`));
+      ui.top.replaceChildren();
+      if (!now.over && !ui.busy) ui.top.append(timerBar(now.left, now.limit));
+      const can = !now.over && now.turn === now.you && !ui.busy;
+      ui.controls.classList.toggle('off', !can);
+      ui.fire.disabled = !can;
+    };
+    if (v.shot && v.shot.id !== ui.shotId) {
+      // play the shell's flight, then show the damage
+      ui.shotId = v.shot.id;
+      ui.busy = true;
+      const { path, id } = v.shot;
+      const started = performance.now();
+      S.tone(160, 0.2);
+      const frame = (time) => {
+        if (G.ui !== ui || ui.shotId !== id) return;
+        const t = Math.max(0, time - started);
+        const i = Math.floor(t / 30);
+        if (i < path.length) drawTanks(ui.ctx, ui, v, ui.ground, path[i]);
+        else {
+          const k = (t - path.length * 30) / 400;
+          if (k >= 1) return settle();
+          const end = path[path.length - 1];
+          drawTanks(ui.ctx, ui, v, ui.ground, null, { x: end[0], y: end[1], k: Math.max(0, k) });
+        }
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      paint(v);
+    } else if (!ui.busy) {
+      settle();
+    }
+    if (v.over) return resultLine(v, v.winner);
+    return v.turn === v.you ? 'دورك.. ظبّط واضرب' : `دور ${partner()}`;
+  };
+  R.tanks.keep = true;
+
+  /* ---- road race: same traffic for both, each drives on their own screen ---- */
+  R.race = (v, body) => {
+    const key = `race-${v.match}-${v.phase}`;
+    if (!G.ui || G.ui.key !== key || !body.contains(G.ui.root)) {
+      body.innerHTML = '';
+      stopUi();
+      const ui = { key, root: el('div', 'tanks'), hud: el('div', 'arena-hud'), timer: null, lane: 1, held: null };
+      G.ui = ui;
+      ui.root.append(ui.hud);
+      if (v.phase !== 'over') {
+        ui.root.append(timerBar(v.left, v.phase === 'ready' ? 3000 : v.limit));
+        const canvas = el('canvas', 'race-canvas');
+        canvas.width = 300;
+        canvas.height = 420;
+        const pad = el('div', 'arena-pad');
+        const steer = (d) => {
+          ui.lane = Math.max(0, Math.min(2, ui.lane + d));
+        };
+        [['◀', -1, 'شمال'], ['▶', 1, 'يمين']].forEach(([label, d, title]) => {
+          const b = el('button', 'arena-btn wide', label);
+          b.type = 'button';
+          b.setAttribute('aria-label', title);
+          b.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            steer(d);
+          });
+          pad.append(b);
+        });
+        ui.steer = steer;
+        canvas.addEventListener('pointerdown', (e) => {
+          const r = canvas.getBoundingClientRect();
+          steer(e.clientX < r.left + r.width / 2 ? -1 : 1);
+        });
+        ui.root.append(canvas, pad);
+        body.append(ui.root);
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+
+        const ctx = canvas.getContext('2d');
+        const start = performance.now() - (v.limit - v.left);
+        const done = new Set();
+        let x = 150;
+        let flash = 0;
+        const lanes = [60, 150, 240];
+        const frame = (time) => {
+          if (G.ui !== ui || !canvas.isConnected) return;
+          const now = G.view;
+          const t = now.phase === 'go' ? time - start : 0;
+          const alive = now.lives[now.you] > 0;
+          x += (lanes[ui.lane] - x) * 0.3;
+          ctx.fillStyle = time < flash ? '#7f1d1d' : '#334155';
+          ctx.fillRect(0, 0, 300, 420);
+          ctx.fillStyle = '#94a3b8';
+          const scroll = (t * 0.3) % 60;
+          [105, 195].forEach((lx) => {
+            for (let y = -60; y < 420; y += 60) ctx.fillRect(lx - 2, y + scroll, 4, 30);
+          });
+          ctx.font = '46px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          if (now.phase === 'go') {
+            now.items.forEach(([at, lane, coin], i) => {
+              // things fall faster as the race goes on
+              const fall = 2000 - 1000 * Math.min(1, at / now.limit);
+              const k = (t - at) / fall;
+              if (k < -0.02 || k > 1.3 || done.has(i)) return;
+              const y = -30 + k * 390;
+              if (alive && y > 325 && y < 395 && lane === ui.lane) {
+                done.add(i);
+                act({ t: coin ? 'coin' : 'crash', i });
+                if (coin) S.tone(880, 0.07);
+                else {
+                  flash = time + 250;
+                  S.tone(130, 0.2);
+                  buzz(120);
+                }
+                return;
+              }
+              ctx.fillText(coin ? '⭐' : '🚚', lanes[lane], y);
+            });
+          }
+          // my car (drawn, so it always points up the road)
+          ctx.fillStyle = alive ? '#22c55e' : '#64748b';
+          ctx.fillRect(x - 20, 336, 40, 62);
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(x - 15, 346, 30, 16);
+          [[-25, 340], [19, 340], [-25, 378], [19, 378]].forEach(([dx, y]) => ctx.fillRect(x + dx, y, 6, 16));
+          if (!alive) {
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 22px sans-serif';
+            ctx.fillText('عربيتك اتكسرت 💥', 150, 200);
+          }
+          requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      } else {
+        ui.root.append(againButton());
+        body.append(ui.root);
+      }
+    }
+    const line = (s, name) => el('span', '', `${name} ${'❤️'.repeat(v.lives[s])}${'🖤'.repeat(3 - v.lives[s])} ⭐${v.coins[s]}`);
+    G.ui.hud.replaceChildren(line(v.you, 'أنت'), line(1 - v.you, partner().slice(0, 10)));
+    if (v.over) return `${resultLine(v, v.winner)} (الماتشات ${v.wins[v.you]}-${v.wins[1 - v.you]})`;
+    return v.phase === 'ready' ? 'استعد... 3 ثواني' : 'اهرب من العربيات ولم النجوم! 🏁';
+  };
+  R.race.keep = true;
 
   R.tod = (v, body) => {
     body.append(el('div', 'g-hint', `تحديات اتعملت: ${v.done}`));

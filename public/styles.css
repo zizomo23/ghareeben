@@ -2456,3 +2456,15 @@ html, body { height: 100%; overscroll-behavior: none; }
 .arena-btn { width: 62px; height: 56px; border-radius: 16px; border: 1px solid var(--border-strong); background: var(--bg-input); color: var(--text); font-size: 1.4rem; font-weight: 900; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .arena-btn.fire { background: var(--danger); border-color: var(--danger); }
 .arena-btn.on { transform: scale(0.92); filter: brightness(1.35); }
+
+/* ---- tanks + road race ---- */
+.game-stage:has(.tanks):not(.min) { max-height: 85%; }
+.tanks { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
+.tank-controls { display: flex; flex-direction: column; align-items: center; gap: 6px; width: min(100%, 440px); }
+.tank-controls.off { opacity: 0.45; pointer-events: none; }
+.tank-row { display: flex; align-items: center; gap: 8px; width: 100%; font-size: 0.8rem; font-weight: 800; }
+.tank-row span { width: 52px; }
+.tank-row b { width: 30px; text-align: center; }
+.tank-row input { flex: 1; min-width: 0; height: 30px; accent-color: var(--accent); direction: ltr; }
+.race-canvas { width: min(100%, 230px, 27vh); aspect-ratio: 5 / 7; flex-shrink: 0; border-radius: 12px; border: 2px solid var(--border-strong); touch-action: none; }
+.arena-btn.wide { width: 46%; }

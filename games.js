@@ -1285,6 +1285,193 @@ GAMES.arena = {
   }
 };
 
+/* ---- Tanks: turn based artillery, so a slow network doesn't matter ---- */
+const TANK_TURN_MS = 30000;
+const TANK_X = [80, 720];
+function newGround() {
+  const a = rand(100);
+  const b = rand(100);
+  const g = Array.from({ length: 81 }, (_, i) => Math.round(330 - 55 * Math.sin(i / 13 + a) - 30 * Math.sin(i / 5 + b)));
+  // flat spot under each tank
+  TANK_X.forEach((x) => {
+    const c = x / 10;
+    for (let i = c - 3; i <= c + 3; i++) g[i] = g[c];
+  });
+  return g;
+}
+const newWind = () => rand(121) - 60;
+GAMES.tanks = {
+  init(g, now = Date.now()) {
+    g.ground = newGround();
+    g.hp = [100, 100];
+    g.wind = newWind();
+    if (g.starter === undefined) g.starter = rand(2);
+    else g.starter = other(g.starter);
+    g.turn = g.starter;
+    g.shot = null;
+    g.shots = g.shots || 0;
+    g.match = (g.match || 0) + 1;
+    g.over = false;
+    g.winner = null;
+    startTurn(g, now, TANK_TURN_MS);
+  },
+  act(g, s, a, now) {
+    if (a.t === 'again') {
+      if (!g.over) return false;
+      GAMES.tanks.init(g, now);
+      return true;
+    }
+    if (g.over) return false;
+    if (a.t === 'timeout' && s === -1) {
+      if (a.i !== g.seq) return false;
+      g.turn = other(g.turn);
+      g.wind = newWind();
+      startTurn(g, now, TANK_TURN_MS);
+      return true;
+    }
+    if (a.t !== 'fire' || s !== g.turn || !Number.isInteger(a.i) || !Number.isInteger(a.n)) return false;
+    if (a.i < 10 || a.i > 85 || a.n < 30 || a.n > 100) return false;
+    if (g.shot && now < g.shot.until) return false; // the previous shell is still flying
+    const dir = s === 0 ? 1 : -1;
+    const rad = (a.i * Math.PI) / 180;
+    let x = TANK_X[s] + dir * Math.cos(rad) * 32;
+    let y = g.ground[TANK_X[s] / 10] - 20 - Math.sin(rad) * 32;
+    let vx = dir * Math.cos(rad) * a.n * 7;
+    let vy = -Math.sin(rad) * a.n * 7;
+    const foe = other(s);
+    const foeY = g.ground[TANK_X[foe] / 10] - 12;
+    const path = [];
+    let landed = false;
+    for (let step = 0; step < 900; step++) {
+      vx += g.wind * (1 / 60);
+      vy += 500 / 60;
+      x += vx / 60;
+      y += vy / 60;
+      if (step % 3 === 0) path.push([Math.round(x), Math.round(y)]);
+      if (x < 0 || x > 800) break;
+      if (Math.hypot(x - TANK_X[foe], y - foeY) < 24 || y >= g.ground[Math.round(x / 10)]) {
+        landed = true;
+        break;
+      }
+    }
+    path.push([Math.round(x), Math.round(y)]);
+    if (landed) {
+      [0, 1].forEach((k) => {
+        const d = Math.hypot(x - TANK_X[k], y - (g.ground[TANK_X[k] / 10] - 12));
+        if (d < 70) g.hp[k] = Math.max(0, g.hp[k] - Math.round(d < 24 ? 50 : 44 * (1 - d / 90)));
+      });
+      g.ground = g.ground.map((h, i) => {
+        const dx = Math.abs(i * 10 - x);
+        return dx < 40 ? Math.min(430, Math.round(h + Math.sqrt(1600 - dx * dx) * 0.5)) : h;
+      });
+    }
+    const flight = path.length * 30 + 500;
+    g.shot = { id: ++g.shots, path, until: now + flight };
+    if (g.hp[0] <= 0 || g.hp[1] <= 0) {
+      g.over = true;
+      g.winner = g.hp[0] === g.hp[1] ? 'draw' : g.hp[0] > g.hp[1] ? 0 : 1;
+      g.seq++;
+    } else {
+      g.turn = foe;
+      g.wind = newWind();
+      startTurn(g, now, TANK_TURN_MS + flight);
+    }
+    return true;
+  },
+  view(g, s, now) {
+    return {
+      you: s,
+      match: g.match,
+      ground: g.ground,
+      tanks: TANK_X,
+      hp: g.hp,
+      wind: g.wind,
+      turn: g.turn,
+      shot: g.shot && { id: g.shot.id, path: g.shot.path },
+      over: g.over,
+      winner: g.winner,
+      left: g.over ? 0 : Math.max(0, g.deadline - now),
+      limit: TANK_TURN_MS
+    };
+  }
+};
+
+/* ---- Road race: both get the same traffic and drive on their own phone ---- */
+const RACE_MS = 40000;
+const RACE_READY_MS = 3000;
+function raceItems() {
+  const items = [];
+  for (let at = 0, gap = 900; at < RACE_MS - 2000; at += gap, gap = Math.max(480, gap - 9)) {
+    items.push({ at: Math.round(at), lane: rand(3), coin: rand(4) === 0 });
+  }
+  return items;
+}
+GAMES.race = {
+  init(g, now = Date.now()) {
+    g.items = raceItems();
+    g.done = [new Set(), new Set()];
+    g.lives = [3, 3];
+    g.coins = [0, 0];
+    g.wins = g.wins || [0, 0];
+    g.phase = 'ready';
+    g.over = false;
+    g.winner = null;
+    g.match = (g.match || 0) + 1;
+    g.startAt = now + RACE_READY_MS;
+    g.delays.push({ ms: RACE_READY_MS, a: { t: 'go', i: g.match } });
+  },
+  finish(g) {
+    // surviving matters first, then the stars
+    const points = (s) => (g.lives[s] > 0 ? 1000 : 0) + g.coins[s] * 10 + g.lives[s] * 25;
+    g.phase = 'over';
+    g.over = true;
+    g.winner = points(0) === points(1) ? 'draw' : points(0) > points(1) ? 0 : 1;
+    if (g.winner !== 'draw') g.wins[g.winner]++;
+  },
+  act(g, s, a, now) {
+    if (a.t === 'again') {
+      if (!g.over) return false;
+      GAMES.race.init(g, now);
+      return true;
+    }
+    if (a.t === 'go' && s === -1) {
+      if (a.i !== g.match || g.phase !== 'ready') return false;
+      g.phase = 'go';
+      g.startAt = now;
+      g.delays.push({ ms: RACE_MS + 1500, a: { t: 'end', i: g.match } });
+      return true;
+    }
+    if (a.t === 'end' && s === -1) {
+      if (a.i !== g.match || g.phase !== 'go') return false;
+      GAMES.race.finish(g);
+      return true;
+    }
+    const item = Number.isInteger(a.i) ? g.items[a.i] : null;
+    if ((a.t !== 'crash' && a.t !== 'coin') || g.phase !== 'go' || !item || item.coin !== (a.t === 'coin')) return false;
+    if (g.lives[s] <= 0 || g.done[s].has(a.i) || now - g.startAt < item.at) return false;
+    g.done[s].add(a.i);
+    if (item.coin) g.coins[s]++;
+    else g.lives[s]--;
+    if (g.lives[0] <= 0 && g.lives[1] <= 0) GAMES.race.finish(g);
+    return true;
+  },
+  view(g, s, now) {
+    return {
+      you: s,
+      phase: g.phase,
+      match: g.match,
+      items: g.items.map((it) => [it.at, it.lane, it.coin ? 1 : 0]),
+      lives: g.lives,
+      coins: g.coins,
+      wins: g.wins,
+      over: g.over,
+      winner: g.winner,
+      left: g.phase === 'ready' ? Math.max(0, g.startAt - now) : g.phase === 'go' ? Math.max(0, g.startAt + RACE_MS - now) : 0,
+      limit: RACE_MS
+    };
+  }
+};
+
 /* ---- Draw and guess (co-op, roles swap every round) ---- */
 const DRAW_ROUNDS = 4;
 const DRAW_MS = 60000;
